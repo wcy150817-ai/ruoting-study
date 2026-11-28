@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>若婷学习闯关空间 · 五四制全科互动系统</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" crossorigin="anonymous">
-  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js" crossorigin="anonymous"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="https://s4.zstatic.net/ajax/libs/KaTeX/0.16.9/katex.min.css" crossorigin="anonymous" onerror="this.href='https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css'">
+  <script defer src="https://s4.zstatic.net/ajax/libs/KaTeX/0.16.9/katex.min.js" crossorigin="anonymous"></script>
+  <script defer src="https://s4.zstatic.net/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body class="theme-huyisi">
@@ -28,6 +28,10 @@
         <button class="nav-tab" data-tab="mastermap" onclick="switchTab('mastermap')" title="九科王牌提分宝典·高频必背底子+题型答题SOP+红字易错排雷·线上标记知识导图与A4打印">
           <svg class="ui-svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>
           <span>宝典导图</span>
+        </button>
+        <button class="nav-tab" data-tab="unitcheck" onclick="switchTab('unitcheck')" title="按单元重点句子与核心词过关抽查 · 支持遮罩速背、键盘默写、词块拼句、打印默写纸与批量导入">
+          <svg class="ui-svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+          <span>单元过关</span>
         </button>
         <button class="nav-tab" data-tab="phonics" onclick="switchTab('phonics')" title="英语自然拼读与48国际音标点读闯关">
           <svg class="ui-svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>
@@ -99,6 +103,7 @@
     <section id="view-phonics" class="view-section"></section>
     <section id="view-qbank" class="view-section"></section>
     <section id="view-mastermap" class="view-section"></section>
+    <section id="view-unitcheck" class="view-section"></section>
   </main>
 
   <!-- 一道题一道题弹出式快速检测舱 (One-by-One Rapid Quiz Modal) -->
@@ -173,5 +178,7 @@
   <script src="/zibo54_unit_templates.js"></script>
   <script src="/master_compendium_data.js"></script>
   <script src="/master_compendium_ui.js"></script>
+  <script src="/unit_checklists_data.js"></script>
+  <script src="/unit_checklists_ui.js"></script>
 </body>
 </html>

@@ -8631,3 +8631,418 @@ html, body {
     grid-template-columns: 1fr;
   }
 }
+
+/* ============================================================================
+   📋 单元词句过关抽查舱 (Unit Checklist & Teacher-Style Drill)
+   ============================================================================ */
+.uc-hero-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  background: linear-gradient(135deg, #eef2ff 0%, #fdf2f8 55%, #fffbeb 100%);
+  border: 2px solid #e0e7ff;
+  border-radius: 20px;
+  padding: 18px 22px;
+  margin-bottom: 14px;
+}
+.uc-hero-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 900;
+  color: #1e1b4b;
+}
+.uc-hero-sub {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  color: #475569;
+  line-height: 1.5;
+}
+.uc-hero-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.uc-filter-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.uc-pill-group {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.uc-filter-pill {
+  border: 1.5px solid #cbd5e1;
+  background: #fff;
+  color: #334155;
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+.uc-filter-pill:hover {
+  border-color: #6366f1;
+  color: #4338ca;
+}
+.uc-filter-pill.active {
+  background: #4f46e5;
+  border-color: #4f46e5;
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.25);
+}
+.uc-pill-cnt {
+  display: inline-block;
+  margin-left: 3px;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.1);
+}
+.uc-filter-pill.active .uc-pill-cnt {
+  background: rgba(255, 255, 255, 0.25);
+}
+.uc-unit-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+}
+.uc-unit-card {
+  text-align: left;
+  background: #fff;
+  border: 2px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 14px 16px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.uc-unit-card:hover {
+  border-color: #818cf8;
+  transform: translateY(-2px);
+}
+.uc-unit-card.active {
+  border-color: #4f46e5;
+  background: linear-gradient(180deg, #f5f7ff 0%, #ffffff 100%);
+  box-shadow: 0 8px 20px rgba(79, 70, 229, 0.14);
+}
+.uc-unit-card-title {
+  font-size: 15.5px;
+  font-weight: 900;
+  color: #0f172a;
+  margin-bottom: 6px;
+}
+.uc-unit-card-meta {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: #64748b;
+  margin-bottom: 8px;
+}
+.uc-progress-track {
+  height: 7px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.uc-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #4f46e5, #22c55e);
+  border-radius: 999px;
+  transition: width 0.3s ease;
+}
+.uc-unit-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  border-bottom: 1.5px solid #f1f5f9;
+  margin-bottom: 14px;
+}
+.uc-subtoolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.uc-mini-tab {
+  border: 1.5px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+  padding: 5px 11px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.uc-mini-tab.active {
+  background: #eef2ff;
+  border-color: #6366f1;
+  color: #3730a3;
+}
+.uc-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.uc-item-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 13px 15px;
+  border-radius: 14px;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  transition: border-color 0.18s ease;
+}
+.uc-item-row.status-pass {
+  border-color: #86efac;
+  background: #f0fdf4;
+}
+.uc-item-row.status-fail {
+  border-color: #fda4af;
+  background: #fff1f2;
+}
+.uc-item-idx {
+  flex-shrink: 0;
+  min-width: 42px;
+  text-align: center;
+  padding: 4px 8px;
+  border-radius: 10px;
+  background: #eef2ff;
+  color: #4338ca;
+  font-size: 12px;
+  font-weight: 900;
+}
+.uc-item-main {
+  flex: 1;
+  min-width: 0;
+}
+.uc-item-cn {
+  font-size: 15.5px;
+  font-weight: 800;
+  color: #0f172a;
+  margin-bottom: 4px;
+}
+.uc-item-en {
+  font-size: 16px;
+  font-weight: 900;
+  color: #4338ca;
+  margin-bottom: 4px;
+  word-break: break-word;
+}
+.uc-phonetic {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #64748b;
+  margin-left: 6px;
+}
+.uc-masked {
+  display: inline-block;
+  background: #f1f5f9;
+  color: #64748b !important;
+  border: 1.5px dashed #94a3b8;
+  border-radius: 8px;
+  padding: 4px 12px;
+  font-size: 13.5px !important;
+  cursor: pointer;
+}
+.uc-item-tip {
+  font-size: 12.5px;
+  color: #9f1239;
+  margin-top: 4px;
+  line-height: 1.45;
+}
+.uc-item-ops {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.uc-item-ops .status-mini-btn.is-pass {
+  background: #dcfce7;
+  border-color: #22c55e;
+  color: #15803d;
+  font-weight: 800;
+}
+.uc-item-ops .status-mini-btn.is-fail {
+  background: #ffe4e6;
+  border-color: #f43f5e;
+  color: #be123c;
+  font-weight: 800;
+}
+.uc-drill-stage {
+  margin-top: 16px;
+}
+.uc-drill-prompt-box {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  background: #f8fafc;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 18px 20px;
+  margin-bottom: 14px;
+}
+.uc-hint-banner {
+  background: #fffbeb;
+  border: 1.5px dashed #f59e0b;
+  color: #92400e;
+  border-radius: 12px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  font-size: 14.5px;
+}
+.uc-hint-banner code {
+  font-size: 16px;
+  font-weight: 900;
+  color: #b45309;
+  letter-spacing: 0.6px;
+}
+.uc-drill-input-wrap {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: stretch;
+}
+.uc-drill-input-wrap .dictation-text-input {
+  flex: 1;
+  min-width: 240px;
+  font-size: 17px;
+  padding: 13px 16px;
+}
+.uc-tiles-answer-zone {
+  min-height: 62px;
+  border: 2px dashed #cbd5e1;
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: #ffffff;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.uc-tiles-answer-zone.is-right {
+  border-color: #22c55e;
+  background: #f0fdf4;
+}
+.uc-tiles-answer-zone.is-wrong {
+  border-color: #f43f5e;
+  background: #fff1f2;
+}
+.uc-tiles-pool {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px;
+  background: #f8fafc;
+  border-radius: 14px;
+  border: 1.5px solid #e2e8f0;
+}
+.uc-word-tile {
+  border: 2px solid #c7d2fe;
+  background: #ffffff;
+  color: #1e1b4b;
+  padding: 8px 14px;
+  border-radius: 12px;
+  font-size: 15.5px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 3px 0 #c7d2fe;
+  transition: all 0.14s ease;
+}
+.uc-word-tile:hover:not(:disabled) {
+  background: #eef2ff;
+  transform: translateY(-1px);
+}
+.uc-word-tile.selected {
+  background: #4f46e5;
+  border-color: #4338ca;
+  color: #fff;
+  box-shadow: 0 3px 0 #312e81;
+}
+.uc-word-tile.used {
+  opacity: 0.35;
+  cursor: default;
+  box-shadow: none;
+}
+.uc-feedback-card {
+  margin-top: 16px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  border: 2px solid #cbd5e1;
+}
+.uc-feedback-card.is-right {
+  background: #f0fdf4;
+  border-color: #4ade80;
+  color: #166534;
+}
+.uc-feedback-card.is-wrong {
+  background: #fff7ed;
+  border-color: #fb923c;
+  color: #9a3412;
+}
+.uc-import-tip-box {
+  background: #eef2ff;
+  border: 1.5px solid #c7d2fe;
+  border-radius: 12px;
+  padding: 12px 15px;
+  font-size: 13.5px;
+  color: #312e81;
+  line-height: 1.6;
+  margin-bottom: 14px;
+}
+.uc-import-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.uc-import-meta-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #334155;
+}
+.uc-input,
+.uc-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 14px;
+  font-family: inherit;
+  background: #fff;
+  color: #0f172a;
+}
+.uc-import-textarea-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+@media (max-width: 780px) {
+  .uc-import-textarea-grid {
+    grid-template-columns: 1fr;
+  }
+  .uc-item-row {
+    flex-direction: column;
+  }
+}

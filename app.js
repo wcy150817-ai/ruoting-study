@@ -154,6 +154,15 @@
       } catch (e) {}
       return makeJsonResponse({ ok: true, relPath: `本地浏览器已下载/${safeName}` });
     }
+    if (urlStr.startsWith('/api/unit-checklists')) {
+      const UC_KEY = 'RUOTING_UNIT_CHECKLISTS_CUSTOM_V1';
+      let lists = readJsonStorage(UC_KEY, []);
+      if (method === 'POST' && Array.isArray(bodyObj.lists)) {
+        lists = bodyObj.lists;
+        writeJsonStorage(UC_KEY, lists);
+      }
+      return makeJsonResponse({ ok: true, lists });
+    }
     if (urlStr.startsWith('/api/tts-prewarm') || urlStr.startsWith('/api/tts')) {
       return makeJsonResponse({ ok: true });
     }
@@ -221,6 +230,29 @@ function persistSelectedSemester(semCode) {
   } catch (e) {}
 }
 
+// ----------------------------------------------------------------------------
+// 闯关题量可调 + 答题历史（防止同一单元翻来覆去只出那几道题）
+// ----------------------------------------------------------------------------
+const QUIZ_BATCH_STORAGE_KEY = 'RUOTING_QUIZ_BATCH_SIZE_V1';
+const QUESTION_HISTORY_KEY = 'RUOTING_QUESTION_HISTORY_V1';
+const QUIZ_BATCH_PRESETS = [5, 10, 15, 20, 30, 50];
+const QUIZ_BATCH_MIN = 3;
+const QUIZ_BATCH_MAX = 100;
+
+function clampQuizBatchSize(n) {
+  const v = Math.round(Number(n));
+  if (!Number.isFinite(v)) return 10;
+  return Math.max(QUIZ_BATCH_MIN, Math.min(QUIZ_BATCH_MAX, v));
+}
+
+const SAVED_QUIZ_BATCH_SIZE = (() => {
+  try {
+    const saved = localStorage.getItem(QUIZ_BATCH_STORAGE_KEY);
+    if (saved) return clampQuizBatchSize(saved);
+  } catch (e) {}
+  return 10;
+})();
+
 let STATE = {
   data: null,
   activeTab: 'macro',
@@ -281,7 +313,8 @@ let STATE = {
     subject: '数学', // 'ACTIVE_ALL'(本年级全部在读科) | 具体学科名 | 'ALL'
     scope: 'STAGE', // 'STAGE'(当前学年/学段) | 'ALL_YEARS'(四年全库)
     mode: 'SMART', // 'SMART'(智能查漏优先) | 'WEAK_ONLY'(仅未吃透) | 'ORDER'(按顺序) | 'L1' | 'L2' | 'L3'
-    batchSize: 7, // 每次随机 6~8 题（默认 7 题）
+    batchSize: SAVED_QUIZ_BATCH_SIZE, // 每组题量（可在闯关舱内调节 5/10/15/20/30/50/自定义，默认 10 题，自动记忆）
+    _recentKeys: [], // 本次打开页面期间已出过的小题，避免「换新题」立刻重复
     randomSeed: 1, // 随机换新题种子
     sourceContext: null, // 记录题目池来源以便一键「🔄 随机换新题」
     queue: [],
@@ -1222,31 +1255,202 @@ function expandKpsToQuestionQueue(kps, maxTotal = 999) {
 }
 
 // ============================================================================
-// 升级 2：每次从题库池随机抽取 6～8 题，并支持一键「🔄 随机换新题」
+// 升级 2：按「可调题量」从题库池抽题 —— 没做过的优先、做错的回炉、跨课分散、题量不够自动补同单元/同学期
 // ============================================================================
-function sampleRandomQuestionsFromKps(kps, minCount = 6, maxCount = 8) {
-  const fullPool = expandKpsToQuestionQueue(kps, 9999);
-  if (fullPool.length === 0) return [];
-  const seed = (STATE.quiz && STATE.quiz.randomSeed) ? STATE.quiz.randomSeed : 1;
-  // 决定本组题量：在 6～8 题之间（若设置了大于8的 batchSize 则尊重用户显式选择）
-  const customBatch = STATE.quiz && STATE.quiz.batchSize;
-  const targetCount = (customBatch && customBatch >= 6 && customBatch <= 8)
-    ? customBatch
-    : (6 + ((seed + fullPool.length) % (maxCount - minCount + 1)));
+let _questionHistoryCache = null;
 
-  // 洗牌（融合随机种子与 Math.random，确保每次点「换新题」都不重样）
-  const shuffled = fullPool.slice();
-  for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+function getQuestionHistory() {
+  if (_questionHistoryCache) return _questionHistoryCache;
+  try {
+    _questionHistoryCache = JSON.parse(localStorage.getItem(QUESTION_HISTORY_KEY) || '{}') || {};
+  } catch (e) {
+    _questionHistoryCache = {};
+  }
+  return _questionHistoryCache;
+}
+
+function saveQuestionHistory() {
+  const h = getQuestionHistory();
+  const keys = Object.keys(h);
+  if (keys.length > 9000) {
+    keys.sort((a, b) => (h[a].t || 0) - (h[b].t || 0))
+      .slice(0, keys.length - 7000)
+      .forEach(k => { delete h[k]; });
+  }
+  try {
+    localStorage.setItem(QUESTION_HISTORY_KEY, JSON.stringify(h));
+  } catch (e) {}
+}
+
+// 小题唯一键：课节 id + 题干哈希
+function quizItemKey(entry) {
+  const it = entry && entry._subQuizItem;
+  const stem = String((it && it.prompt) || (entry && entry._subQIndex) || '');
+  return `${entry && entry.id}::${hashStringDeterministic(stem)}`;
+}
+
+// 答完一题后记录：做过几次、净错次数（答对一次抵消一次错）
+function recordQuestionOutcome(entry, isRight) {
+  if (!entry || !entry._subQuizItem) return;
+  const h = getQuestionHistory();
+  const key = quizItemKey(entry);
+  const rec = h[key] || { n: 0, w: 0, t: 0 };
+  rec.n += 1;
+  rec.w = isRight ? Math.max(0, rec.w - 1) : Math.min(5, rec.w + 1);
+  rec.t = Date.now();
+  h[key] = rec;
+  saveQuestionHistory();
+}
+
+function getQuizTargetCount() {
+  return clampQuizBatchSize((STATE.quiz && STATE.quiz.batchSize) || SAVED_QUIZ_BATCH_SIZE);
+}
+
+// 题池不够时，按「同单元 ➔ 同学期同科目」顺序补充相邻课节（仅当候选课节属于同一科目时）
+// wantQuestions 统计的是「还没做过的题」数量，保证补充后至少有足够多没做过的新题可抽
+function collectSupplementKps(baseKps, wantQuestions) {
+  if (!STATE.data || !Array.isArray(STATE.data.knowledgePoints) || !baseKps.length) return [];
+  const first = baseKps[0];
+  if (!baseKps.every(k => k.subject === first.subject)) return [];
+  const baseIds = new Set(baseKps.map(k => k.id));
+  const hist = getQuestionHistory();
+  const countUnseen = (kp) => {
+    const items = Array.isArray(kp.quizItems) ? kp.quizItems : [];
+    return items.filter(it => !hist[quizItemKey({ id: kp.id, _subQuizItem: it })]).length;
+  };
+  const usable = STATE.data.knowledgePoints.filter(k =>
+    k.subject === first.subject &&
+    k.semester === first.semester &&
+    !baseIds.has(k.id) &&
+    !k.isUnverified &&
+    !(k.status || '').includes('🔒待精校') &&
+    countKpQuestions(k) > 0
+  );
+  const sameChapter = usable.filter(k => k.chapter === first.chapter).sort((a, b) => a.order - b.order);
+  const orderedOthers = usable
+    .filter(k => k.chapter !== first.chapter)
+    .sort((a, b) => Math.abs((a.order || 0) - (first.order || 0)) - Math.abs((b.order || 0) - (first.order || 0)));
+  const out = [];
+  let have = 0;
+  for (const k of [...sameChapter, ...orderedOthers]) {
+    out.push(k);
+    have += countUnseen(k);
+    if (have >= wantQuestions) break;
+  }
+  return out;
+}
+
+function weightedPickQuestionEntries(entries, target, opts = {}) {
+  if (!entries.length) return [];
+  const hist = getQuestionHistory();
+  const recent = new Set((STATE.quiz && STATE.quiz._recentKeys) || []);
+  const baseIds = opts.baseIds || null;
+  const singleLessonFocus = Boolean(opts.singleLessonFocus);
+  const mode = STATE.quiz && STATE.quiz.mode;
+  const statusBoost = mode === 'SMART' || mode === 'WEAK_ONLY';
+
+  const scored = entries.map(entry => {
+    const key = quizItemKey(entry);
+    const rec = hist[key];
+    let w = 1;
+    if (!rec) w *= 6;
+    else w *= 6 / (1 + rec.n * 1.5);
+    if (rec && rec.w > 0) w *= 1 + 4 * rec.w; // 做错过的题约为没做过的题的 2 倍概率回炉
+    if (recent.has(key)) w *= 0.05; // 刚出过的题基本不再立刻出现
+    if (statusBoost) {
+      const st = String(entry.status || '');
+      if (st.includes('未掌握')) w *= 2.2;
+      else if (st.includes('复习中')) w *= 1.6;
+      else if (st.includes('待考察')) w *= 1.2;
+      else if (st.includes('已吃透')) w *= 0.8;
+    }
+    if (baseIds && !baseIds.has(entry.id)) w *= 0.5; // 补充课节的题权重略低
+    // Efraimidis–Spirakis 加权随机抽样键
+    return { entry, key, sortKey: Math.pow(Math.random(), 1 / Math.max(w, 0.0001)) };
+  });
+  scored.sort((a, b) => b.sortKey - a.sortKey);
+
+  const distinctKps = new Set(entries.map(e => e.id)).size;
+  const baseCap = distinctKps > 1 ? Math.max(2, Math.ceil(target / Math.min(distinctKps, target)) + 1) : target;
+  const suppCap = 2;
+  const capFor = (entry) => {
+    if (baseIds && !baseIds.has(entry.id)) return suppCap;
+    return singleLessonFocus ? target : baseCap;
+  };
+
+  const chosen = [];
+  const perKp = new Map();
+  const leftovers = [];
+  for (const s of scored) {
+    if (chosen.length >= target) break;
+    const used = perKp.get(s.entry.id) || 0;
+    if (used < capFor(s.entry)) {
+      chosen.push(s);
+      perKp.set(s.entry.id, used + 1);
+    } else {
+      leftovers.push(s);
+    }
+  }
+  for (const s of leftovers) {
+    if (chosen.length >= target) break;
+    chosen.push(s);
   }
 
-  // 优先兼顾未掌握/复习中考点的题目，同时保持随机性
-  const chosen = shuffled.slice(0, Math.min(targetCount, shuffled.length));
-  return chosen.map((item, idx) => ({
+  // 打乱顺序，并尽量避免相邻两题来自同一课节
+  const picked = chosen.map(s => s);
+  for (let i = picked.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [picked[i], picked[j]] = [picked[j], picked[i]];
+  }
+  for (let i = 1; i < picked.length; i++) {
+    if (picked[i].entry.id === picked[i - 1].entry.id) {
+      const swapIdx = picked.findIndex((p, idx) => idx > i && p.entry.id !== picked[i - 1].entry.id && (idx + 1 >= picked.length || p.entry.id !== picked[idx + 1].entry.id));
+      if (swapIdx > i) [picked[i], picked[swapIdx]] = [picked[swapIdx], picked[i]];
+    }
+  }
+
+  if (STATE.quiz) {
+    const recentArr = STATE.quiz._recentKeys || [];
+    picked.forEach(p => recentArr.push(p.key));
+    STATE.quiz._recentKeys = recentArr.slice(-300);
+  }
+  return picked.map(p => p.entry);
+}
+
+function sampleRandomQuestionsFromKps(kps, _legacyMin, _legacyMax) {
+  const baseKps = (Array.isArray(kps) ? kps : []).filter(Boolean);
+  if (baseKps.length === 0) return [];
+  const target = getQuizTargetCount();
+  let entries = expandKpsToQuestionQueue(baseKps, 99999);
+  if (entries.length === 0) return [];
+
+  const baseIds = new Set(baseKps.map(k => k.id));
+  let supplemented = false;
+  // 「还没做过的题」不足所需题量的 1.2 倍时，自动补充同单元/同学期相邻课节，保证每次都能抽到新题
+  const hist = getQuestionHistory();
+  const unseenCount = entries.filter(e => !hist[quizItemKey(e)]).length;
+  const wantUnseen = Math.ceil(target * 1.2);
+  if (unseenCount < wantUnseen) {
+    const supp = collectSupplementKps(baseKps, wantUnseen - unseenCount);
+    if (supp.length > 0) {
+      entries = entries.concat(expandKpsToQuestionQueue(supp, 99999));
+      supplemented = true;
+    }
+  }
+
+  const picked = weightedPickQuestionEntries(entries, target, {
+    baseIds,
+    singleLessonFocus: baseKps.length === 1
+  });
+  if (supplemented && picked.some(p => !baseIds.has(p.id)) && STATE.quiz) {
+    STATE.quiz._supplementNote = `本范围题目不足以凑够 ${target} 题，已自动补充同学期相邻单元的题目`;
+  } else if (STATE.quiz) {
+    STATE.quiz._supplementNote = '';
+  }
+  return picked.map((item, idx) => ({
     ...item,
     _batchIdx: idx + 1,
-    _batchTotal: chosen.length
+    _batchTotal: picked.length
   }));
 }
 
@@ -1268,15 +1472,15 @@ function refreshRandomQuizBatch() {
   if (ctx && ctx.type === 'SINGLE_KP') {
     const kp = STATE.data.knowledgePoints.find(k => k.id === ctx.kpId);
     if (kp) {
-      STATE.quiz.queue = sampleRandomQuestionsFromKps([kp], 6, 8);
+      STATE.quiz.queue = sampleRandomQuestionsFromKps([kp]);
     }
   } else if (ctx && ctx.type === 'CHAPTER') {
     const pool = STATE.data.knowledgePoints
       .filter(k => k.subject === ctx.subject && (ctx.semester === 'ALL' || k.semester === ctx.semester) && k.chapter === ctx.chapter)
       .sort((a, b) => a.order - b.order);
-    STATE.quiz.queue = sampleRandomQuestionsFromKps(pool, 6, 8);
+    STATE.quiz.queue = sampleRandomQuestionsFromKps(pool);
   } else if (ctx && ctx.type === 'SPECIAL') {
-    STATE.quiz.queue = sampleRandomQuestionsFromKps(ctx.pool || [], 6, 8);
+    STATE.quiz.queue = sampleRandomQuestionsFromKps(ctx.pool || []);
   } else {
     buildQuizQueue();
     showToast(`🎲 已随机换了一批新题（共 ${STATE.quiz.queue.length} 题）！`);
@@ -1297,9 +1501,63 @@ function refreshRandomQuizBatch() {
   STATE.quiz.totalElapsedSec = 0;
   STATE.quiz.results = [];
   STATE.quiz.finished = false;
+  applyRapidFormatToFreshQueue();
   initMatchGameFromQueue();
   renderQuizModal();
-  showToast(`🎲 已从题库池随机换了一批新题（共 ${STATE.quiz.queue.length} 题）！`);
+  showToast(`🎲 已从题库池随机换了一批新题（共 ${STATE.quiz.queue.length} 题）！${STATE.quiz._supplementNote ? '\n' + STATE.quiz._supplementNote : ''}`);
+}
+
+// 调节每组闯关题量（5/10/15/20/30/50 或自定义），自动记忆并立即按新题量重新抽题
+function setQuizBatchSize(val) {
+  let n = val;
+  if (val === 'custom') {
+    const input = window.prompt(`想一次做多少题？（${QUIZ_BATCH_MIN}～${QUIZ_BATCH_MAX}，按每题约 1 分钟估算时间）`, String(getQuizTargetCount()));
+    if (input === null) {
+      renderQuizModal();
+      return;
+    }
+    n = Number(String(input).trim());
+    if (!Number.isFinite(n) || n <= 0) {
+      showToast('请输入数字哦，例如 12');
+      renderQuizModal();
+      return;
+    }
+  }
+  n = clampQuizBatchSize(n);
+  STATE.quiz.batchSize = n;
+  try {
+    localStorage.setItem(QUIZ_BATCH_STORAGE_KEY, String(n));
+  } catch (e) {}
+  playCommercialSound('click');
+  refreshRandomQuizBatch();
+  showToast(`⏱ 每组题量已调为 ${n} 题（约 ${n} 分钟），下次打开也会记住`);
+}
+
+// 渲染「本组题量」下拉框（闯关舱顶部与成绩单共用）
+function renderBatchSizeSelectHtml(extraStyle = '') {
+  const cur = getQuizTargetCount();
+  const list = QUIZ_BATCH_PRESETS.includes(cur) ? QUIZ_BATCH_PRESETS : [...QUIZ_BATCH_PRESETS, cur].sort((a, b) => a - b);
+  const optionsHtml = list
+    .map(n => `<option value="${n}" ${n === cur ? 'selected' : ''}>⏱ ${n}题 · 约${n}分钟</option>`)
+    .join('');
+  return `
+    <select class="topbar-grade-select" style="${extraStyle}" onchange="setQuizBatchSize(this.value)" title="选择本组做多少题（按每题约 1 分钟估算时间，会自动记住）">
+      ${optionsHtml}
+      <option value="custom">✏️ 自定义题量…</option>
+    </select>
+  `;
+}
+
+// 换新题/调题量后，若当前选了「纯选择 / 纯判断」小题型，同步按新队列重新筛一遍，避免出现重复小题
+function applyRapidFormatToFreshQueue() {
+  const q = STATE.quiz;
+  if (q.studyStyle !== 'quest' && q.studyStyle) return;
+  q._savedMixedQueue = (q.queue || []).slice();
+  if (q.rapidFormat === 'CHOICE' || q.rapidFormat === 'TF') {
+    q.queue = buildFormatFilteredSubQuestionQueue(q._savedMixedQueue, q.rapidFormat, getQuizTargetCount());
+  } else if (q.rapidFormat === 'OPEN') {
+    q.queue = buildDeduplicatedKpQueue(q._savedMixedQueue, Math.min(getQuizTargetCount(), 8));
+  }
 }
 
 // ============================================================================
@@ -1715,8 +1973,8 @@ function getSpecialCampsForSubject(subjName, semCode, subjSemKps) {
       badgeBg: '#ffe4e6',
       title: `🎯 ${subjName}（${semCode}）实测薄弱点靶向特训营`,
       subtitle: weakKps.length > 0
-        ? `聚焦当前 ${weakKps.length} 节待突破/复习中课节，每次随机抽 6～8 道新题靶向除根`
-        : `聚焦本学期高频易错陷阱题，每次随机抽 6～8 题强化防坑护盾`,
+        ? `聚焦当前 ${weakKps.length} 节待突破/复习中课节，每次按你选的题量随机抽新题靶向除根`
+        : `聚焦本学期高频易错陷阱题，每次按你选的题量随机抽题强化防坑护盾`,
       step1Title: `${subjName}期中防坑三大秒杀大招`,
       step1Rules: (weakKps.length > 0 ? weakKps : kps).slice(0, 4).map((k, idx) =>
         `大招 ${idx + 1}【${k.corePoint}】：${k.mnemonic || k.understanding || '紧扣定义边界，分步验算'}${k.errorReason ? '（⚠️防坑：' + k.errorReason + '）' : ''}`
@@ -3704,6 +3962,9 @@ function renderSchoolProgressBannerHtml(curSubjName, curSem, subjSemKps) {
           </div>
         </div>
         <div class="school-progress-right">
+          <button class="duo-btn indigo" style="padding:8px 14px;font-size:13px;" onclick="if(typeof openUnitChecklistForSubject==='function')openUnitChecklistForSubject('${curSubjName}','${curSem}')">
+            📋 <span>单元词句过关</span>
+          </button>
           <button class="duo-btn primary school-dictation-btn" onclick="openDictationModal('${curSubjName}')">
             🎧 <span>${curSubjName}听写</span>
           </button>
@@ -3743,6 +4004,9 @@ function renderSchoolProgressBannerHtml(curSubjName, curSem, subjSemKps) {
             <option value="18" ${week === 18 ? 'selected' : ''}>第18周 (全册结课)</option>
           </select>
         </label>
+        <button class="duo-btn indigo" style="padding:8px 14px;font-size:13px;" onclick="if(typeof openUnitChecklistForSubject==='function')openUnitChecklistForSubject('${curSubjName}','${curSem}')">
+          📋 <span>单元词句过关</span>
+        </button>
         <button class="duo-btn primary school-dictation-btn" onclick="openDictationModal('${curSubjName}')">
           🎧 <span>${curSubjName}听写</span>
         </button>
@@ -3789,7 +4053,7 @@ function renderCandySagaMapHtml(curSubjName, curSem, chapters, subjSemKps, subjT
           <div class="saga-node-wrapper ${stateCls}">
             ${isWeak ? `<div class="saga-floating-tag weak-tag">🔥 错题待破</div>` : ''}
             ${prog.code === 'CURRENT' && !isWeak ? `<div class="saga-floating-tag sync-tag">🚩 本周同步</div>` : ''}
-            <button class="saga-disc-btn ${stateCls}" onclick="openSingleKpQuizModal('${k.id}', 'quest')" title="点击连闯本课 6～8 道随机题">
+            <button class="saga-disc-btn ${stateCls}" onclick="openSingleKpQuizModal('${k.id}', 'quest')" title="点击连闯本课随机题（题量可在闯关舱内调节，不够自动补同单元题）">
               <span class="saga-disc-num">第${globalNodeIdx}关</span>
               <span class="saga-disc-icon">
                 ${isMastered ? '👑' : isWeak ? '🎯' : isReview ? '⚡' : isUpcoming ? '🔒' : '🍭'}
@@ -3808,7 +4072,7 @@ function renderCandySagaMapHtml(curSubjName, curSem, chapters, subjSemKps, subjT
               <div class="saga-node-actions">
                 ${(k.isUnverified || (k.status || '').includes('🔒待精校') || countKpQuestions(k) === 0)
                   ? `<button class="zen-btn-ghost" style="padding:4px 10px;font-size:12px;opacity:0.65;cursor:not-allowed;" onclick="showToast('🔒 本课属于高年级待精校预习章节，当前仅开放讲义浏览，暂不开放刷题闯关')">🔒 <span>待精校</span></button>`
-                  : `<button class="zen-btn-start" style="padding:4px 10px;font-size:12px;" onclick="openSingleKpQuizModal('${k.id}', 'quest')">⚡ <span>闯关(6~8题)</span></button>`}
+                  : `<button class="zen-btn-start" style="padding:4px 10px;font-size:12px;" onclick="openSingleKpQuizModal('${k.id}', 'quest')">⚡ <span>闯关(${getQuizTargetCount()}题)</span></button>`}
                 <button class="zen-btn-ghost" style="padding:4px 9px;font-size:12px;" onclick="openMicroDrawer('${k.id}')">
                   📖 <span>讲义</span>
                 </button>
@@ -3854,7 +4118,7 @@ function renderCandySagaMapHtml(curSubjName, curSem, chapters, subjSemKps, subjT
                   第 ${cIdx + 1} 单元 Boss 综合大闯关 · ${escapeHtml(ch.chapter)}
                 </div>
                 <div style="font-size:13px;color:#64748b;margin-top:3px;">
-                  从本单元 ${countTotalQuestionsForKps(ch.items)} 道题库池中随机抽取 6～8 道综合题，击败 Boss 赢取满星王冠！
+                  从本单元 ${countTotalQuestionsForKps(ch.items)} 道题库池中随机抽取 ${getQuizTargetCount()} 道综合题（题量可调），击败 Boss 赢取满星王冠！
                 </div>
               </div>
               <button class="duo-btn primary" style="flex-shrink:0;">⚡ 迎战 Boss</button>
@@ -3936,7 +4200,7 @@ function renderRpgSkillTreeHtml(curSubjName, curSem, chapters, subjSemKps, subjT
               🖨️ <span>本单元出卷/打印</span>
             </button>
             <button class="zen-btn-ghost" onclick="openChapterQuizModal('${curSubjName}', '${ch.semester}', '${safeChTitle}', 'quest')">
-              ⚡ <span>本分支综合试炼 (6~8题)</span>
+              ⚡ <span>本分支综合试炼 (${getQuizTargetCount()}题)</span>
             </button>
           </div>
         </div>
@@ -4015,7 +4279,7 @@ function renderSubjectSpecialCampsHtml(curSubjName, curSem, subjSemKps, subjThem
             <button class="special-step-pill ${step === 1 ? 'active' : 'done'}" onclick="setSpecialCampStep(1)">① 看大招口诀卡</button>
             <span>➔</span>
             <button class="special-step-pill ${step === 2 ? 'active' : ''}" onclick="launchSpecialCampPractice('${activeCamp.id}')">
-              ② ${activeCamp.type === 'DICTATION' ? '🎧 互动听写(6~8词)' : '⚡ 随机刷6~8题'}
+              ② ${activeCamp.type === 'DICTATION' ? '🎧 互动听写(' + getQuizTargetCount() + '词)' : '⚡ 随机刷' + getQuizTargetCount() + '题'}
             </button>
             <span>➔</span>
             <button class="special-step-pill ${step === 3 ? 'active' : ''}" onclick="setSpecialCampStep(3)">③ 点亮段位勋章 (${campStats.tierIcon})</button>
@@ -4036,7 +4300,7 @@ function renderSubjectSpecialCampsHtml(curSubjName, curSem, subjSemKps, subjThem
             </p>
             <div style="display:flex;justify-content:center;gap:12px;flex-wrap:wrap;">
               <button class="duo-btn primary" onclick="launchSpecialCampPractice('${activeCamp.id}')">
-                🔄 <span>随机换一批新题冲刺升段 (6~8题)</span>
+                🔄 <span>随机换一批新题冲刺升段 (${getQuizTargetCount()}题)</span>
               </button>
               <button class="zen-btn-ghost" onclick="setSpecialCampStep(1)">返回看大招口诀卡</button>
             </div>
@@ -4061,12 +4325,12 @@ function renderSubjectSpecialCampsHtml(curSubjName, curSem, subjSemKps, subjThem
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-top:18px;padding-top:16px;border-top:1.5px dashed #fbcfe8;flex-wrap:wrap;gap:12px;">
               <div style="font-size:13.5px;color:#64748b;font-weight:700;">
-                💡 已熟读上方大招？点击右侧按钮立即进入第二步实战（每次随机抽取 6～8 题，支持无限换新题）！
+                💡 已熟读上方大招？点击右侧按钮立即进入第二步实战（每次随机抽取 ${getQuizTargetCount()} 题，支持无限换新题）！
               </div>
               <button class="duo-btn primary" style="padding:12px 24px;font-size:16px;" onclick="launchSpecialCampPractice('${activeCamp.id}')">
                 ${activeCamp.type === 'DICTATION'
-                  ? `🎧 <span>进入第二步：开始互动听写 (随机6~8词)</span>`
-                  : `⚡ <span>进入第二步：开始专项刷题 (随机6~8题)</span>`}
+                  ? `🎧 <span>进入第二步：开始互动听写 (随机${getQuizTargetCount()}词)</span>`
+                  : `⚡ <span>进入第二步：开始专项刷题 (随机${getQuizTargetCount()}题)</span>`}
               </button>
             </div>
           </div>
@@ -5936,6 +6200,7 @@ function switchTab(tabName) {
   if (tabName === 'phonics') renderPhonicsView();
   if (tabName === 'qbank' && typeof renderCustomQBankView === 'function') renderCustomQBankView();
   if (tabName === 'mastermap' && typeof renderMasterMapView === 'function') renderMasterMapView();
+  if (tabName === 'unitcheck' && typeof renderUnitChecklistView === 'function') renderUnitChecklistView();
 
   // 为非组卷/题库的二级视图顶部自动注入通用导出与打印动作条
   if (['phonics', 'exam', 'charts', 'syllabus', 'meso'].includes(tabName) && typeof renderUniversalPageActionBar === 'function') {
@@ -6195,10 +6460,10 @@ function initDictationQueueForSubject(subjName, doShuffle = true) {
       [rawBank[i], rawBank[j]] = [rawBank[j], rawBank[i]];
     }
   }
-  // 每次随机抽取 6～8 个词条进行听写
-  const batchCount = Math.min(rawBank.length, 6 + (Math.floor(Math.random() * 3)));
+  // 按所选题量抽取听写词条（词库一次最多 20 个）
+  const batchCount = Math.min(rawBank.length, getQuizTargetCount());
   STATE.quiz.dictation = {
-    items: rawBank.slice(0, Math.max(6, batchCount)),
+    items: rawBank.slice(0, Math.max(1, batchCount)),
     currentIndex: 0,
     userInput: '',
     submitted: false,
@@ -6383,51 +6648,29 @@ function buildDeduplicatedKpQueue(rawQueue, targetCount = 6) {
   return unique;
 }
 
-function buildFormatFilteredSubQuestionQueue(baseQueue, fmt, targetCount = 6) {
+function buildFormatFilteredSubQuestionQueue(baseQueue, fmt, targetCount) {
   if (fmt !== 'CHOICE' && fmt !== 'TF') return baseQueue;
-  const out = [];
-  const seenKeys = new Set();
-  const seenKps = [];
-  const seenKpIds = new Set();
-
+  const want = targetCount || getQuizTargetCount();
+  const baseKpIds = new Set();
+  const baseKps = [];
   for (const item of (baseQueue || [])) {
-    if (item && item.id && !seenKpIds.has(item.id)) {
-      seenKpIds.add(item.id);
-      seenKps.push(item);
-    }
-  }
-  if (STATE.data && seenKps[0]) {
-    const first = seenKps[0];
-    const peers = STATE.data.knowledgePoints.filter(
-      k => k.subject === first.subject && k.semester === first.semester && !seenKpIds.has(k.id) && !k.isUnverified
-    );
-    // Prioritize same chapter first
-    peers.sort((a, b) => (a.chapter === first.chapter ? 0 : 1) - (b.chapter === first.chapter ? 0 : 1));
-    for (const p of peers) {
-      seenKpIds.add(p.id);
-      seenKps.push(p);
-      if (seenKps.length >= 8) break;
+    if (item && item.id && !baseKpIds.has(item.id)) {
+      baseKpIds.add(item.id);
+      baseKps.push(item);
     }
   }
 
-  for (const kp of seenKps) {
-    const bank = Array.isArray(kp.quizItems) ? kp.quizItems : [];
-    bank.forEach((qItem, idx) => {
-      if (qItem && qItem.type === fmt && out.length < targetCount) {
-        const uKey = `${kp.id}__${qItem.prompt}`;
-        if (!seenKeys.has(uKey)) {
-          seenKeys.add(uKey);
-          out.push(Object.assign({}, kp, {
-            _subQuizItem: qItem,
-            _subQIndex: idx + 1,
-            _subQTotal: bank.length
-          }));
-        }
-      }
-    });
-    if (out.length >= targetCount) break;
+  // 以本组所涉课节的完整题库为基础，按所需题型过滤；不够再补同单元/同学期课节
+  const collect = (kps) => expandKpsToQuestionQueue(kps, 99999)
+    .filter(e => e._subQuizItem && e._subQuizItem.type === fmt);
+  let entries = collect(baseKps);
+  if (entries.length < Math.ceil(want * 1.5)) {
+    const supp = collectSupplementKps(baseKps, Math.ceil(want * 1.5));
+    entries = entries.concat(collect(supp));
   }
-  return out.length > 0 ? out : baseQueue;
+  if (entries.length === 0) return baseQueue;
+  const picked = weightedPickQuestionEntries(entries, want, { baseIds: baseKpIds, singleLessonFocus: baseKps.length === 1 });
+  return picked.length > 0 ? picked : baseQueue;
 }
 
 function switchQuizStudyStyle(style) {
@@ -6695,9 +6938,13 @@ function buildQuizQueue() {
   }
 
   if (q.studyStyle === 'quest' || !q.studyStyle) {
-    // 每次从重点候选课池（前8课）的题库中随机抽取 6～8 道题
-    const topLessons = pool.slice(0, Math.min(8, pool.length));
-    q.queue = sampleRandomQuestionsFromKps(topLessons, 6, 8);
+    // 按所选题量，从整个候选课池（不再只盯前 8 课）加权抽题：没做过的优先、错题回炉、跨课分散
+    let lessonPool = pool;
+    if (q.mode === 'ORDER') {
+      // 「按顺序」模式：从头开始覆盖足够多的课节，已做过的题自动让位给后面的新题
+      lessonPool = pool.slice(0, Math.max(8, Math.ceil((getQuizTargetCount() * 2) / 6) + 2));
+    }
+    q.queue = sampleRandomQuestionsFromKps(lessonPool);
   } else {
     q.queue = pool.slice(0, 7);
   }
@@ -6714,11 +6961,12 @@ function buildQuizQueue() {
   q.totalElapsedSec = 0;
   q.results = [];
   q.finished = false;
+  applyRapidFormatToFreshQueue();
   initMatchGameFromQueue();
 }
 
 function setQuizSetting(key, val) {
-  STATE.quiz[key] = key === 'batchSize' ? Number(val) : val;
+  STATE.quiz[key] = key === 'batchSize' ? clampQuizBatchSize(val) : val;
   STATE.quiz.sourceContext = { type: 'GLOBAL' };
   if (STATE.quiz.studyStyle === 'dictation' && key === 'subject') {
     initDictationQueueForSubject(val === 'ACTIVE_ALL' ? '英语' : val, true);
@@ -6736,10 +6984,10 @@ function setRapidFormat(fmt) {
     q._savedMixedQueue = q.queue.slice();
   }
   if (fmt === 'OPEN') {
-    q.queue = buildDeduplicatedKpQueue(q._savedMixedQueue, 6);
+    q.queue = buildDeduplicatedKpQueue(q._savedMixedQueue, Math.min(getQuizTargetCount(), 8));
     q.currentIndex = 0;
   } else if (fmt === 'CHOICE' || fmt === 'TF') {
-    q.queue = buildFormatFilteredSubQuestionQueue(q._savedMixedQueue, fmt, 6);
+    q.queue = buildFormatFilteredSubQuestionQueue(q._savedMixedQueue, fmt, getQuizTargetCount());
     q.currentIndex = 0;
   } else if (fmt === 'MIXED' && q._savedMixedQueue) {
     q.queue = q._savedMixedQueue.slice();
@@ -6766,6 +7014,7 @@ function submitRapidChoice(ansVal) {
   q.selectedChoiceIdx = ansVal;
   q.choiceSubmitted = true;
   q.choiceIsCorrect = isRight;
+  recordQuestionOutcome(kp, isRight); // 记入答题历史：下次优先出没做过的题，做错的题会回炉
 
   const singleQStatus = isRight ? '🟢已吃透' : '🔴未掌握';
   recordDailyQuestionDone();
@@ -7210,8 +7459,9 @@ function renderQuizModal() {
               ${uiIcon('refresh', 16)} <span>重练错题 (${cntYellow + cntRed})</span>
             </button>
           ` : ''}
+          ${renderBatchSizeSelectHtml('background:#eef2ff;color:#3730a3;border-color:#c7d2fe;font-weight:700;')}
           <button class="duo-btn indigo" onclick="refreshRandomQuizBatch()">
-            🎲 <span>随机换一批新题 (6~8题)</span>
+            🎲 <span>随机换一批新题 (${getQuizTargetCount()}题)</span>
           </button>
           <button class="duo-btn outline" onclick="closeHuyisiQuizModal()">
             ${uiIcon('check', 16)} <span>返回</span>
@@ -7240,10 +7490,11 @@ function renderQuizModal() {
         <button class="quiz-close-btn" style="background:${STATE.schoolProgressFilter === 'TAUGHT_AND_CURRENT' ? 'rgba(34,197,94,0.35)' : 'rgba(255,255,255,0.18)'};padding:5px 10px;font-size:12px;" onclick="toggleQuizSchoolProgressFilter()" title="切换仅测学校已学进度或全册">
           <span>${STATE.schoolProgressFilter === 'TAUGHT_AND_CURRENT' ? '🏫 仅测学校已学' : '📚 全册含预习'}</span>
         </button>
+        ${renderBatchSizeSelectHtml('background:rgba(255,255,255,0.22);color:#fff;border-color:rgba(255,255,255,0.38);')}
         ${modeTabsHtml}
       </div>
       <div class="quiz-header-right" style="display:flex;align-items:center;gap:8px;">
-        <button class="quiz-close-btn" style="background:rgba(255,255,255,0.24);padding:5px 11px;font-size:12.5px;" onclick="refreshRandomQuizBatch()" title="从题库池随机换一批新题 (6~8题)">
+        <button class="quiz-close-btn" style="background:rgba(255,255,255,0.24);padding:5px 11px;font-size:12.5px;" onclick="refreshRandomQuizBatch()" title="从题库池随机换一批新题（${getQuizTargetCount()}题，优先出没做过的）">
           🎲 <span>换新题</span>
         </button>
         ${(STATE.comboStreak || 0) >= 2 ? `
@@ -7304,7 +7555,7 @@ function renderQuizModal() {
           </div>
           <div style="display:flex;justify-content:center;gap:12px;flex-wrap:wrap;">
             <button class="duo-btn primary" onclick="refreshRandomQuizBatch()">
-              🎲 <span>随机换一批新词再听写 (6~8词)</span>
+              🎲 <span>随机换一批新词再听写 (${getQuizTargetCount()}词)</span>
             </button>
             <button class="duo-btn indigo" onclick="switchQuizStudyStyle('quest')">
               ⚡ <span>切换到选择题闯关</span>
@@ -7780,7 +8031,7 @@ function renderQuizModal() {
           <button class="zen-btn-ghost" onclick="prevQuizQuestion()" ${q.currentIndex === 0 ? 'disabled style="opacity:0.4;cursor:not-allowed;"' : ''}>${uiIcon('arrow-left', 15)} <span>上一题</span></button>
           <button class="zen-btn-ghost" onclick="skipQuizQuestion()"><span>跳题</span> ${uiIcon('arrow-right', 15)}</button>
           <button class="zen-btn-ghost" style="border-color:#c4b5fd;color:#4f46e5;" onclick="refreshRandomQuizBatch()">
-            🎲 <span>随机换一批新题(6~8题)</span>
+            🎲 <span>随机换一批新题(${getQuizTargetCount()}题)</span>
           </button>
         </div>
 

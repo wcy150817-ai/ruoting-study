@@ -1,6 +1,6 @@
 // ============================================================================
-// 📋 单元过关抽查舱 (Unit Checklist & Teacher-Style Drill Engine)
-// 支持：按学科/学期/单元管理重点句与核心词 · 遮罩速背 · 键盘默写 · 词块拼句 · 智能宽容判分 · A4打印默写纸 · 家长/AI一键批量导入
+// 📋 单元词句过关抽查舱 (Unit Checklist & Teacher-Style Drill Engine)
+// 两大独立专属频道：🔤 单词单独过关（卡片背诵/盲听拼写/字母积木/纯单词A4打印） + 📝 重点句单独过关（遮罩背诵/键盘翻译/词块拼句/纯句子A4打印）
 // ============================================================================
 
 (function () {
@@ -11,8 +11,9 @@
     subject: '英语',
     semester: (typeof SAVED_DEFAULT_SEMESTER !== 'undefined' ? SAVED_DEFAULT_SEMESTER : '初一上'),
     activeListId: 'ENG_Y1A_U2',
+    channel: 'words', // 'words'（🔤 单词单独过关） | 'sentences'（📝 重点句单独过关）
     mode: 'study', // 'study' | 'drill' | 'import'
-    studyFilter: 'all', // 'all' | 'sentence' | 'word' | 'unpassed'
+    onlyUnpassed: false,
     maskMode: 'none', // 'none' | 'hide_en' | 'hide_cn'
     peekIds: {},
     customLists: [],
@@ -20,8 +21,9 @@
     serverLoaded: false,
     drill: {
       active: false,
-      scope: 'sentence', // 'sentence' | 'word' | 'mixed' | 'unpassed'
+      scope: 'word', // 'word' | 'sentence' | 'unpassed_word' | 'unpassed_sentence' | 'mixed'
       inputMode: 'type', // 'type' | 'tiles'
+      autoPlayAudio: false,
       items: [],
       index: 0,
       userInput: '',
@@ -124,7 +126,7 @@
 
   function getItemStatus(listId, itemId) {
     const rec = UC_STATE.progress[getProgressKey(listId, itemId)];
-    return rec ? rec.status : 'todo'; // 'pass' | 'fail' | 'todo'
+    return rec ? rec.status : 'todo';
   }
 
   function setItemStatus(listId, itemId, status, wrongText) {
@@ -144,16 +146,27 @@
     const words = Array.isArray(list.words) ? list.words : [];
     const sPass = sents.filter(x => getItemStatus(list.id, x.id) === 'pass').length;
     const wPass = words.filter(x => getItemStatus(list.id, x.id) === 'pass').length;
-    const failCnt = [...sents, ...words].filter(x => getItemStatus(list.id, x.id) === 'fail').length;
+    const sFail = sents.filter(x => getItemStatus(list.id, x.id) === 'fail').length;
+    const wFail = words.filter(x => getItemStatus(list.id, x.id) === 'fail').length;
     const total = sents.length + words.length;
     const passed = sPass + wPass;
     const pct = total > 0 ? Math.round((passed / total) * 100) : 0;
-    return { sTotal: sents.length, sPass, wTotal: words.length, wPass, failCnt, total, passed, pct };
+    const wPct = words.length > 0 ? Math.round((wPass / words.length) * 100) : 0;
+    const sPct = sents.length > 0 ? Math.round((sPass / sents.length) * 100) : 0;
+    return {
+      sTotal: sents.length, sPass, sFail, sPct,
+      wTotal: words.length, wPass, wFail, wPct,
+      failCnt: sFail + wFail, total, passed, pct
+    };
   }
 
   // --------------------------------------------------------------------------
-  // 智能判分引擎（兼容缩写、多套标准答案、标点与大小写，并生成逐词 Diff）
+  // 智能判分引擎（兼容缩写、多套答案、单词逐字母标红 & 句子逐词标红）
   // --------------------------------------------------------------------------
+  function isChineseContent(text) {
+    return /[\u4e00-\u9fa5]/.test(String(text || ''));
+  }
+
   function normalizeCheckAnswer(raw, isChineseTarget) {
     let s = String(raw || '').trim();
     s = s
@@ -165,7 +178,6 @@
       return s.replace(/[\s，。？！、；：,.?!;:'"“”‘’()（）]/g, '');
     }
     s = s.toLowerCase();
-    // 统一常见英文缩写，使 I'm === I am, Here's === Here is, aren't === are not 等完全等价
     const contractions = [
       [/\bi'm\b/g, 'i am'],
       [/\bhere's\b/g, 'here is'],
@@ -186,12 +198,15 @@
       [/\bdoesn't\b/g, 'does not'],
       [/\bcan't\b/g, 'cannot'],
       [/\bwon't\b/g, 'will not'],
-      [/\bi'd\b/g, 'i would']
+      [/\bi'd\b/g, 'i would'],
+      [/\bi'll\b/g, 'i will'],
+      [/\byou'll\b/g, 'you will'],
+      [/\bneedn't\b/g, 'need not'],
+      [/\bmustn't\b/g, 'must not']
     ];
     for (const [re, rep] of contractions) {
       s = s.replace(re, rep);
     }
-    // 去掉首尾和对话破折号及标点，仅保留字母数字、撇号（所有格）与连字符词
     s = s
       .replace(/(?:^|\s)-\s+/g, ' ')
       .replace(/[.,?!;:，。？！；："'()（）]/g, ' ')
@@ -200,8 +215,39 @@
     return s;
   }
 
-  function isChineseContent(text) {
-    return /[\u4e00-\u9fa5]/.test(String(text || ''));
+  // LCS 逐字符对比（用于单个英文单词或中文词条拼写错误精准标红漏字母/错字母）
+  function buildCharDiffHtml(userStr, targetStr) {
+    const a = Array.from(userStr.toLowerCase());
+    const b = Array.from(targetStr);
+    const bl = Array.from(targetStr.toLowerCase());
+    const m = a.length;
+    const n = bl.length;
+    const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+    for (let i = m - 1; i >= 0; i--) {
+      for (let j = n - 1; j >= 0; j--) {
+        dp[i][j] = a[i] === bl[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+    const matchedTarget = new Set();
+    let i = 0;
+    let j = 0;
+    while (i < m && j < n) {
+      if (a[i] === bl[j]) {
+        matchedTarget.add(j);
+        i++;
+        j++;
+      } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+        i++;
+      } else {
+        j++;
+      }
+    }
+    return b.map((ch, idx) => {
+      if (matchedTarget.has(idx)) {
+        return `<span style="color:#15803d;font-weight:800;">${ucEsc(ch)}</span>`;
+      }
+      return `<span style="background:#fee2e2;color:#b91c1c;padding:1px 4px;border-radius:4px;font-weight:900;text-decoration:underline;">${ucEsc(ch)}</span>`;
+    }).join('');
   }
 
   function gradeUnitCheckAnswer(userRaw, item) {
@@ -217,19 +263,14 @@
       }
     }
 
-    // 构造逐词 / 逐字对比标红
-    if (isCn) {
-      const uChars = Array.from(normUser);
-      const tChars = Array.from(normalizeCheckAnswer(targetMain, true));
-      const html = tChars.map((ch, idx) => {
-        const matched = uChars[idx] === ch;
-        return matched
-          ? `<span style="color:#15803d;font-weight:800;">${ucEsc(ch)}</span>`
-          : `<span style="background:#fee2e2;color:#b91c1c;padding:1px 4px;border-radius:4px;font-weight:900;">${ucEsc(ch)}</span>`;
-      }).join('');
-      return { isCorrect: false, diffHtml: html };
+    // 单个单词或中文内容 ➔ 逐字母/逐字精准标红
+    const isSingleWord = !isCn && !/\s/.test(targetMain);
+    if (isCn || isSingleWord) {
+      const cleanT = isCn ? normalizeCheckAnswer(targetMain, true) : targetMain;
+      return { isCorrect: false, diffHtml: buildCharDiffHtml(normUser, cleanT) };
     }
 
+    // 英文句子/短语 ➔ 逐词标红
     const uWords = normUser.split(/\s+/).filter(Boolean);
     const uWordSet = new Set(uWords);
     const tTokens = targetMain.split(/\s+/).filter(Boolean);
@@ -284,7 +325,7 @@
   }
 
   // --------------------------------------------------------------------------
-  // 抽查出题、词块拼句与交互控制
+  // 抽查出题（单词字母积木拼词 + 句子词块拼句 + 自动语音听写）
   // --------------------------------------------------------------------------
   function getActiveChecklist() {
     const all = getAllUnitChecklists();
@@ -303,7 +344,8 @@
     const cur = d.items[d.index];
     if (!cur) return;
     const raw = String(cur.en || '').trim();
-    const tokens = isChineseContent(raw)
+    const isWordMode = cur._kind === 'word' && !isChineseContent(raw) && !/\s/.test(raw);
+    const tokens = (isWordMode || isChineseContent(raw))
       ? Array.from(raw).filter(ch => !/\s/.test(ch))
       : raw.split(/\s+/).filter(Boolean);
     const shuffled = tokens.map((text, origIdx) => ({ text, origIdx }));
@@ -315,30 +357,39 @@
     d.selectedTileIdxs = [];
   }
 
-  function startUnitCheckDrill(scope = 'sentence', inputMode = null) {
+  function startUnitCheckDrill(scope = 'word', inputMode = null, autoPlayAudio = false) {
     const list = getActiveChecklist();
     if (!list) return;
     const sents = (list.sentences || []).map(x => Object.assign({ _kind: 'sentence' }, x));
     const words = (list.words || []).map(x => Object.assign({ _kind: 'word' }, x));
 
     let pool = [];
-    if (scope === 'sentence') pool = sents;
-    else if (scope === 'word') pool = words;
-    else if (scope === 'mixed') pool = [...sents, ...words];
-    else if (scope === 'unpassed') {
-      pool = [...sents, ...words].filter(x => getItemStatus(list.id, x.id) !== 'pass');
+    if (scope === 'word') pool = words;
+    else if (scope === 'sentence') pool = sents;
+    else if (scope === 'unpassed_word') {
+      pool = words.filter(x => getItemStatus(list.id, x.id) !== 'pass');
       if (pool.length === 0) {
-        if (typeof showToast === 'function') showToast('🎉 本单元所有词句已经全部过关啦！为你开启全套复习巩固抽查~');
-        pool = [...sents, ...words];
+        if (typeof showToast === 'function') showToast('🎉 本单元所有单词已全部过关！为你开启全套复习巩固~');
+        pool = words;
       }
+    } else if (scope === 'unpassed_sentence') {
+      pool = sents.filter(x => getItemStatus(list.id, x.id) !== 'pass');
+      if (pool.length === 0) {
+        if (typeof showToast === 'function') showToast('🎉 本单元所有重点句已全部过关！为你开启全套复习巩固~');
+        pool = sents;
+      }
+    } else if (scope === 'unpassed') {
+      pool = [...sents, ...words].filter(x => getItemStatus(list.id, x.id) !== 'pass');
+      if (pool.length === 0) pool = [...sents, ...words];
+    } else {
+      pool = [...words, ...sents];
     }
 
     if (pool.length === 0) {
-      if (typeof showToast === 'function') showToast('本单元该分类暂无条目，请先切换到其他分类或点击「录入新单元」添加~');
+      if (typeof showToast === 'function') showToast('本单元该分类暂无条目，点击「编辑/追加词句」可立即补充~');
       return;
     }
 
-    // 未过关/错题优先排在前面，同组内随机洗牌
     const failed = pool.filter(x => getItemStatus(list.id, x.id) === 'fail');
     const todo = pool.filter(x => getItemStatus(list.id, x.id) === 'todo');
     const passed = pool.filter(x => getItemStatus(list.id, x.id) === 'pass');
@@ -357,7 +408,8 @@
     UC_STATE.drill = {
       active: true,
       scope,
-      inputMode: inputMode || UC_STATE.drill.inputMode || 'type',
+      inputMode: inputMode || 'type',
+      autoPlayAudio: Boolean(autoPlayAudio),
       items: ordered,
       index: 0,
       userInput: '',
@@ -373,6 +425,9 @@
     prepareCurrentDrillTiles();
     if (typeof playCommercialSound === 'function') playCommercialSound('open');
     renderUnitChecklistView();
+    if (autoPlayAudio && ordered[0]) {
+      setTimeout(() => speakUnitCheckItem(ordered[0].en, ordered[0].cn), 220);
+    }
   }
 
   function submitUnitCheckDrillAnswer() {
@@ -384,7 +439,8 @@
 
     let answerStr = '';
     if (d.inputMode === 'tiles') {
-      const joiner = isChineseContent(cur.en) ? '' : ' ';
+      const isLetterTiles = isChineseContent(cur.en) || (cur._kind === 'word' && !/\s/.test(cur.en));
+      const joiner = isLetterTiles ? '' : ' ';
       answerStr = d.selectedTileIdxs.map(idx => (d.tilePool[idx] ? d.tilePool[idx].text : '')).join(joiner).trim();
     } else {
       const inp = document.getElementById('ucDrillInputField');
@@ -392,7 +448,7 @@
     }
 
     if (!answerStr) {
-      if (typeof showToast === 'function') showToast('先写下答案或点选词块再提交核对哦~');
+      if (typeof showToast === 'function') showToast('先写下答案或点选拼块再提交核对哦~');
       return;
     }
 
@@ -403,11 +459,7 @@
     d.diffHtml = graded.diffHtml;
 
     setItemStatus(list.id, cur.id, graded.isCorrect ? 'pass' : 'fail', answerStr);
-    d.results.push({
-      item: cur,
-      userAnswer: answerStr,
-      isCorrect: graded.isCorrect
-    });
+    d.results.push({ item: cur, userAnswer: answerStr, isCorrect: graded.isCorrect });
 
     if (typeof recordDailyQuestionDone === 'function') recordDailyQuestionDone();
 
@@ -435,6 +487,10 @@
       d.diffHtml = '';
       prepareCurrentDrillTiles();
       renderUnitChecklistView();
+      const cur = d.items[d.index];
+      if (d.autoPlayAudio && cur) {
+        setTimeout(() => speakUnitCheckItem(cur.en, cur.cn), 180);
+      }
       setTimeout(() => {
         const inp = document.getElementById('ucDrillInputField');
         if (inp && d.inputMode === 'type') inp.focus();
@@ -450,13 +506,14 @@
     const d = UC_STATE.drill;
     const wrongItems = (d.results || []).filter(r => !r.isCorrect).map(r => r.item);
     if (wrongItems.length === 0) {
-      startUnitCheckDrill(d.scope);
+      startUnitCheckDrill(d.scope, d.inputMode, d.autoPlayAudio);
       return;
     }
     UC_STATE.drill = {
       active: true,
-      scope: 'unpassed',
+      scope: d.scope,
       inputMode: d.inputMode,
+      autoPlayAudio: d.autoPlayAudio,
       items: wrongItems,
       index: 0,
       userInput: '',
@@ -471,21 +528,29 @@
     };
     prepareCurrentDrillTiles();
     renderUnitChecklistView();
+    if (d.autoPlayAudio && wrongItems[0]) {
+      setTimeout(() => speakUnitCheckItem(wrongItems[0].en, wrongItems[0].cn), 180);
+    }
   }
 
   // --------------------------------------------------------------------------
-  // 🖨️ 一键打印「老师同款过关默写纸（A4学生卷 + 家长答案解析页）」
+  // 🖨️ 三种独立 A4 打印卷：纯单词听写纸 / 纯重点句默写卷 / 词+句合订卷
   // --------------------------------------------------------------------------
-  function buildPrintableChecklistHtml(list) {
-    const sents = Array.isArray(list.sentences) ? list.sentences : [];
-    const words = Array.isArray(list.words) ? list.words : [];
+  function buildPrintableChecklistHtml(list, printMode = 'both') {
+    const sents = (printMode === 'words') ? [] : (Array.isArray(list.sentences) ? list.sentences : []);
+    const words = (printMode === 'sentences') ? [] : (Array.isArray(list.words) ? list.words : []);
     const today = new Date().toISOString().slice(0, 10);
+    const modeLabel = printMode === 'words'
+      ? '核心单词专项听写卷'
+      : printMode === 'sentences'
+        ? '重点句子专项默写卷'
+        : '重点句与核心词过关默写卷';
 
     return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
-<title>${ucEsc(list.semester)} ${ucEsc(list.subject)} · ${ucEsc(list.unit)} 过关默写卷</title>
+<title>${ucEsc(list.semester)} ${ucEsc(list.subject)} · ${ucEsc(list.unit)} ${modeLabel}</title>
 <style>
   @page { size: A4; margin: 14mm 15mm; }
   body { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; color: #111827; margin: 0; padding: 18px; line-height: 1.55; }
@@ -494,13 +559,13 @@
   .sheet-title { text-align: center; font-size: 20px; font-weight: 900; margin: 0 0 6px; }
   .sheet-meta { display: flex; justify-content: space-between; font-size: 13px; color: #374151; border-bottom: 2px solid #111827; padding-bottom: 8px; margin-bottom: 16px; }
   h2 { font-size: 15px; font-weight: 900; margin: 16px 0 10px; padding: 4px 10px; background: #f3f4f6; border-left: 4px solid #111827; }
-  .sent-row { margin-bottom: 14px; page-break-inside: avoid; }
+  .sent-row { margin-bottom: 15px; page-break-inside: avoid; }
   .sent-cn { font-size: 14px; font-weight: 700; margin-bottom: 6px; }
-  .write-line { border-bottom: 1px solid #6b7280; height: 24px; margin-bottom: 4px; }
-  .word-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 22px; }
-  .word-cell { display: flex; align-items: baseline; gap: 8px; font-size: 13.5px; page-break-inside: avoid; }
-  .word-cn { min-width: 115px; font-weight: 600; }
-  .word-line { flex: 1; border-bottom: 1px solid #6b7280; height: 20px; }
+  .write-line { border-bottom: 1px solid #6b7280; height: 26px; margin-bottom: 4px; }
+  .word-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; }
+  .word-cell { display: flex; align-items: baseline; gap: 8px; font-size: 14px; page-break-inside: avoid; }
+  .word-cn { min-width: 125px; font-weight: 700; }
+  .word-line { flex: 1; border-bottom: 1px solid #6b7280; height: 22px; }
   .page-break { page-break-before: always; margin-top: 28px; }
   .ans-table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 8px; }
   .ans-table th, .ans-table td { border: 1px solid #d1d5db; padding: 6px 8px; text-align: left; vertical-align: top; }
@@ -516,26 +581,16 @@
     <button style="background:#64748b;" onclick="window.close()">关闭窗口</button>
   </div>
 
-  <h1 class="sheet-title">${ucEsc(list.semester)} ${ucEsc(list.subject)} · ${ucEsc(list.unit)} 过关默写检测单</h1>
+  <h1 class="sheet-title">${ucEsc(list.semester)} ${ucEsc(list.subject)} · ${ucEsc(list.unit)} ${modeLabel}</h1>
   <div class="sheet-meta">
     <span>姓名：__________</span>
     <span>日期：${today}</span>
     <span>用时：______ 分钟</span>
-    <span>过关得分：______ / ${sents.length * 10 + words.length * 2}</span>
+    <span>过关得分：______ / ${sents.length * 10 + words.length * 5}</span>
   </div>
 
-  ${sents.length > 0 ? `
-    <h2>一、核心重点句子默写（共 ${sents.length} 句，请完整准确书写，注意大小写、三单与标点）</h2>
-    ${sents.map((s, idx) => `
-      <div class="sent-row">
-        <div class="sent-cn">${idx + 1}. ${ucEsc(s.cn)}</div>
-        <div class="write-line"></div>
-      </div>
-    `).join('')}
-  ` : ''}
-
   ${words.length > 0 ? `
-    <h2>二、单元核心必背词 / 短语默写（共 ${words.length} 词）</h2>
+    <h2>${sents.length > 0 ? '一、' : ''}单元核心单词 / 短语默写（共 ${words.length} 词，每词 5 分）</h2>
     <div class="word-grid">
       ${words.map((w, idx) => `
         <div class="word-cell">
@@ -546,10 +601,36 @@
     </div>
   ` : ''}
 
+  ${sents.length > 0 ? `
+    <h2>${words.length > 0 ? '二、' : ''}核心重点句子默写（共 ${sents.length} 句，每句 10 分，注意三单、大小写与标点）</h2>
+    ${sents.map((s, idx) => `
+      <div class="sent-row">
+        <div class="sent-cn">${idx + 1}. ${ucEsc(s.cn)}</div>
+        <div class="write-line"></div>
+      </div>
+    `).join('')}
+  ` : ''}
+
   <div class="page-break">
-    <h1 class="sheet-title">【家长核对专用】${ucEsc(list.unit)} 标准答案与易错防坑批注</h1>
+    <h1 class="sheet-title">【家长核对专用】${ucEsc(list.unit)} 标准答案与易错批注</h1>
+    ${words.length > 0 ? `
+      <h2>核心词汇标准答案与助记</h2>
+      <table class="ans-table">
+        <thead><tr><th style="width:36px;">序号</th><th style="width:24%;">中文释义</th><th style="width:26%;">标准拼写与音标</th><th>拼写助记与防错点</th></tr></thead>
+        <tbody>
+          ${words.map((w, idx) => `
+            <tr>
+              <td>${idx + 1}</td>
+              <td>${ucEsc(w.cn)}</td>
+              <td class="ans-en">${ucEsc(w.en)} ${w.phonetic ? `<span style="font-weight:400;color:#6b7280;">${ucEsc(w.phonetic)}</span>` : ''}</td>
+              <td class="ans-tip">${ucEsc(w.tip || '')}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    ` : ''}
     ${sents.length > 0 ? `
-      <h2>一、重点句子标准答案与批改要点</h2>
+      <h2>重点句子标准答案与批改要点</h2>
       <table class="ans-table">
         <thead><tr><th style="width:36px;">序号</th><th style="width:28%;">中文题目</th><th style="width:34%;">标准答案</th><th>老师防坑批注</th></tr></thead>
         <tbody>
@@ -564,31 +645,15 @@
         </tbody>
       </table>
     ` : ''}
-    ${words.length > 0 ? `
-      <h2>二、核心词汇标准答案与助记</h2>
-      <table class="ans-table">
-        <thead><tr><th style="width:36px;">序号</th><th style="width:24%;">中文释义</th><th style="width:24%;">标准拼写</th><th>记忆与易错点</th></tr></thead>
-        <tbody>
-          ${words.map((w, idx) => `
-            <tr>
-              <td>${idx + 1}</td>
-              <td>${ucEsc(w.cn)}</td>
-              <td class="ans-en">${ucEsc(w.en)} ${w.phonetic ? `<span style="font-weight:400;color:#6b7280;">${ucEsc(w.phonetic)}</span>` : ''}</td>
-              <td class="ans-tip">${ucEsc(w.tip || '')}</td>
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
-    ` : ''}
   </div>
 </body>
 </html>`;
   }
 
-  function printActiveUnitChecklist() {
+  function printActiveUnitChecklist(printMode = 'both') {
     const list = getActiveChecklist();
     if (!list) return;
-    const html = buildPrintableChecklistHtml(list);
+    const html = buildPrintableChecklistHtml(list, printMode);
     const win = window.open('', '_blank', 'width=920,height=760');
     if (!win) {
       if (typeof showToast === 'function') showToast('浏览器拦截了弹出打印窗口，请允许弹窗后重试~');
@@ -600,13 +665,12 @@
   }
 
   // --------------------------------------------------------------------------
-  // ➕ 批量解析 & 导入新单元检查单（支持“中文 | 英文 | 易错提示 | 可选同义答案”逐行粘贴）
+  // ➕ 批量解析 & 导入新单元检查单
   // --------------------------------------------------------------------------
   function parseBatchChecklistLines(rawText, prefix) {
     const lines = String(rawText || '').split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#'));
     const out = [];
     lines.forEach((line, idx) => {
-      // 去掉行首序号（如 "1. " 或 "1、"）
       const cleaned = line.replace(/^\d+[.、)）]\s*/, '').trim();
       const parts = cleaned.split(/\s*[|｜]\s*/);
       if (parts.length >= 2 && parts[0] && parts[1]) {
@@ -681,7 +745,7 @@
       return;
     }
     if (sentences.length === 0 && words.length === 0) {
-      if (typeof showToast === 'function') showToast('请至少按「中文 | 英文 | 提示」格式粘贴一条句子或单词哦！');
+      if (typeof showToast === 'function') showToast('请至少按「中文 | 英文 | 提示」格式粘贴一条单词或句子哦！');
       return;
     }
 
@@ -693,7 +757,7 @@
       unit,
       title,
       badge: '✨ 家长/老师定制',
-      sourceNote: `更新时间 ${new Date().toISOString().slice(0, 10)} · 共 ${sentences.length} 句 / ${words.length} 词`,
+      sourceNote: `更新时间 ${new Date().toISOString().slice(0, 10)} · 共 ${words.length} 词 / ${sentences.length} 句`,
       sentences,
       words,
       isCustom: true
@@ -708,7 +772,7 @@
     UC_STATE.semester = semester;
     UC_STATE.activeListId = id;
     UC_STATE.mode = 'study';
-    if (typeof showToast === 'function') showToast(`✅ 已保存【${unit}】过关单（${sentences.length} 句 + ${words.length} 词），随时可以开始抽查！`);
+    if (typeof showToast === 'function') showToast(`✅ 已保存【${unit}】过关单（${words.length} 词 + ${sentences.length} 句），随时可以开始抽查！`);
     renderUnitChecklistView();
   }
 
@@ -775,15 +839,15 @@
     const activeList = filteredLists.find(x => x.id === UC_STATE.activeListId) || filteredLists[0] || getActiveChecklist();
     if (activeList) UC_STATE.activeListId = activeList.id;
 
-    // 1. 顶部横幅与学科/学期筛选
+    // 顶部总览横幅
     const headerHtml = `
       <div class="uc-hero-bar">
         <div class="uc-hero-left">
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <h1 class="uc-hero-title">📋 单元词句过关抽查舱</h1>
-            <span class="badge" style="background:#fef3c7;color:#92400e;font-weight:900;">老师同款检查机制</span>
+            <h1 class="uc-hero-title">📋 按单元词句过关抽查舱</h1>
+            <span class="badge" style="background:#eef2ff;color:#3730a3;font-weight:900;">已覆盖全库 ${allLists.length} 个单元</span>
           </div>
-          <p class="uc-hero-sub">按单元整理重点句子与必背单词：支持「遮罩速背 → 键盘/词块抽查 → 逐词标红批改 → 一键打印 A4 默写纸 → 错句定向复测」</p>
+          <p class="uc-hero-sub">「🔤 单词单独过关」与「📝 重点句单独过关」双通道分离：独立听音拼写、字母/词块积木、逐字标红批改、单独打印 A4 默写纸</p>
         </div>
         <div class="uc-hero-actions">
           <button class="duo-btn primary" onclick="window.ucOpenImport('')">➕ 录入/批量导入新单元</button>
@@ -799,17 +863,20 @@
         <div class="uc-pill-group">
           ${subjects.map(s => {
             const cnt = allLists.filter(x => x.subject === s).length;
-            return `<button class="uc-filter-pill ${UC_STATE.subject === s ? 'active' : ''}" onclick="window.ucSetSubject('${s}')">${s}${cnt > 0 ? ` <span class="uc-pill-cnt">${cnt}</span>` : ''}</button>`;
+            return `<button class="uc-filter-pill ${UC_STATE.subject === s ? 'active' : ''}" onclick="window.ucSetSubject('${s}')">${s} <span class="uc-pill-cnt">${cnt}</span></button>`;
           }).join('')}
         </div>
         <select class="topbar-grade-select" style="background:#fff;color:#0f172a;border-color:#cbd5e1;" onchange="window.ucSetSemester(this.value)">
-          <option value="ALL" ${UC_STATE.semester === 'ALL' ? 'selected' : ''}>全部学期</option>
-          ${semesters.map(sem => `<option value="${sem}" ${UC_STATE.semester === sem ? 'selected' : ''}>${sem}</option>`).join('')}
+          <option value="ALL" ${UC_STATE.semester === 'ALL' ? 'selected' : ''}>全部学期 (${allLists.filter(x => x.subject === UC_STATE.subject).length}单元)</option>
+          ${semesters.map(sem => {
+            const sc = allLists.filter(x => x.subject === UC_STATE.subject && x.semester === sem).length;
+            return `<option value="${sem}" ${UC_STATE.semester === sem ? 'selected' : ''}>${sem} (${sc}单元)</option>`;
+          }).join('')}
         </select>
       </div>
     `;
 
-    // 2. 录入 / 批量导入表单视图
+    // 录入 / 编辑界面
     if (UC_STATE.mode === 'import') {
       const f = UC_STATE.importForm;
       container.innerHTML = `
@@ -818,16 +885,14 @@
           <div class="zen-unit-block" style="margin-top:16px;">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
               <h2 style="margin:0;font-size:19px;font-weight:900;color:#0f172a;">
-                ${f.editingId ? '✏️ 编辑本单元重点词句单' : '➕ 录入 / 批量粘贴新单元重点句与单词'}
+                ${f.editingId ? '✏️ 编辑 / 追加本单元单词与重点句' : '➕ 录入 / 批量粘贴新单元单词与重点句'}
               </h2>
               <button class="zen-btn-ghost" onclick="window.ucSetMode('study')">← 返回单元列表</button>
             </div>
-
             <div class="uc-import-tip-box">
-              💡 <strong>超省事用法</strong>：以后每次学完新单元，把老师发的句子发给我，或让我“按固定格式生成某单元重点句和单词”，你直接<strong>整段复制粘贴</strong>到下面输入框，点保存即可开始听写、拼句抽查和打印 A4 默写纸！<br/>
-              每行格式：<code>中文题目 | 标准英文(或标准答案) | 易错提示(选填) | 同义备选答案用 / 隔开(选填)</code>
+              💡 <strong>每行格式</strong>：<code>中文释义/题目 | 英文单词或句子 | 易错提示(选填) | 同义备选答案用 / 隔开(选填)</code><br/>
+              以后只需让我按此格式生成某单元的单词或重点句，直接整段粘贴到对应输入框即可！
             </div>
-
             <div class="uc-import-meta-grid">
               <label>学科
                 <select id="ucImpSubject" class="uc-input">
@@ -836,28 +901,26 @@
               </label>
               <label>学期
                 <select id="ucImpSemester" class="uc-input">
-                  ${semesters.map(s => `<option value="${s}" ${f.semester === s ? 'selected' : ''}>${s}</option>`).join('')}
+                  ${semesters.map(sem => `<option value="${sem}" ${f.semester === sem ? 'selected' : ''}>${sem}</option>`).join('')}
                 </select>
               </label>
               <label>单元名称（必填）
                 <input id="ucImpUnit" type="text" class="uc-input" value="${ucEsc(f.unit)}" placeholder="例如：Unit 4 My Favourite Subject" />
               </label>
               <label>检查单标题（选填）
-                <input id="ucImpTitle" type="text" class="uc-input" value="${ucEsc(f.title)}" placeholder="例如：Unit 4 老师重点 10 句 + 核心词" />
+                <input id="ucImpTitle" type="text" class="uc-input" value="${ucEsc(f.title)}" placeholder="例如：Unit 4 老师重点句 + 必背词" />
               </label>
             </div>
-
             <div class="uc-import-textarea-grid">
               <label>
-                <div style="font-weight:800;margin-bottom:6px;">📝 重点句子（每行 1 句：中文 | 英文 | 易错提示）</div>
-                <textarea id="ucImpSentences" class="uc-textarea" rows="10" placeholder="1. 这对球拍真好。 | These ping-pong bats are nice. | these配复数bats和are&#10;2. 他花很多时间读书。 | He spends a lot of time reading. | spends三单 + spend doing">${ucEsc(f.sentencesRaw)}</textarea>
+                <div style="font-weight:800;margin-bottom:6px;">🔤 核心单词 / 短语（每行 1 词：中文 | 英文 | 记忆法）</div>
+                <textarea id="ucImpWords" class="uc-textarea" rows="11" placeholder="膝盖 | knee | 首字母k不发音&#10;在一起 | together | to + get + her">${ucEsc(f.wordsRaw)}</textarea>
               </label>
               <label>
-                <div style="font-weight:800;margin-bottom:6px;">🔤 核心单词 / 短语（每行 1 词：中文 | 英文 | 记忆技巧）</div>
-                <textarea id="ucImpWords" class="uc-textarea" rows="10" placeholder="膝盖 | knee | 首字母k不发音&#10;在一起 | together | to + get + her">${ucEsc(f.wordsRaw)}</textarea>
+                <div style="font-weight:800;margin-bottom:6px;">📝 重点句子（每行 1 句：中文 | 英文 | 易错提示）</div>
+                <textarea id="ucImpSentences" class="uc-textarea" rows="11" placeholder="1. 这对球拍真好。 | These ping-pong bats are nice. | these配复数bats和are">${ucEsc(f.sentencesRaw)}</textarea>
               </label>
             </div>
-
             <div style="display:flex;justify-content:flex-end;gap:12px;margin-top:16px;">
               <button class="zen-btn-ghost" onclick="window.ucSetMode('study')">取消</button>
               <button class="duo-btn primary" onclick="window.ucSaveImport()">💾 保存并立即开始考察</button>
@@ -868,13 +931,12 @@
       return;
     }
 
-    // 3. 单元选择卡片条
+    // 单元横向选择卡（显示该学科该学期的全部单元）
     const unitCardsHtml = filteredLists.length === 0
-      ? `<div class="zen-unit-block" style="text-align:center;padding:32px;margin-top:14px;">
-          <div style="font-size:38px;margin-bottom:8px;">📝</div>
-          <div style="font-size:17px;font-weight:800;color:#0f172a;margin-bottom:6px;">当前筛选下暂无预设单元过关单</div>
-          <div style="font-size:13.5px;color:#64748b;margin-bottom:16px;">你可以点击下方按钮一键批量粘贴该单元的重点句子与核心词，马上开启抽查！</div>
-          <button class="duo-btn primary" onclick="window.ucOpenImport('')">➕ 为【${ucEsc(UC_STATE.semester)}·${ucEsc(UC_STATE.subject)}】新建单元过关单</button>
+      ? `<div class="zen-unit-block" style="text-align:center;padding:28px;margin-top:12px;">
+          <div style="font-size:34px;margin-bottom:8px;">📝</div>
+          <div style="font-size:16px;font-weight:800;color:#0f172a;margin-bottom:8px;">当前学期该学科暂未开课或无预设单元</div>
+          <button class="duo-btn primary" onclick="window.ucOpenImport('')">➕ 手动新建单元过关单</button>
         </div>`
       : `
         <div class="uc-unit-cards-grid">
@@ -885,13 +947,13 @@
               <button class="uc-unit-card ${isActive ? 'active' : ''}" onclick="window.ucSelectList('${item.id}')">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;">
                   <span class="badge" style="background:${isActive ? '#e0e7ff' : '#f1f5f9'};color:${isActive ? '#3730a3' : '#475569'};font-weight:800;">${ucEsc(item.badge || item.semester)}</span>
-                  <span style="font-size:12.5px;font-weight:900;color:${st.pct >= 80 ? '#15803d' : '#4f46e5'};">过关率 ${st.pct}%</span>
+                  <span style="font-size:12px;font-weight:900;color:${st.pct >= 80 ? '#15803d' : '#4f46e5'};">${st.pct}%</span>
                 </div>
                 <div class="uc-unit-card-title">${ucEsc(item.unit)}</div>
                 <div class="uc-unit-card-meta">
-                  <span>📝 句子 ${st.sPass}/${st.sTotal}</span>
-                  <span>🔤 单词 ${st.wPass}/${st.wTotal}</span>
-                  ${st.failCnt > 0 ? `<span style="color:#dc2626;font-weight:800;">🔴 错项 ${st.failCnt}</span>` : ''}
+                  <span>🔤 词 ${st.wPass}/${st.wTotal}</span>
+                  <span>📝 句 ${st.sPass}/${st.sTotal}</span>
+                  ${st.failCnt > 0 ? `<span style="color:#dc2626;font-weight:800;">🔴 错${st.failCnt}</span>` : ''}
                 </div>
                 <div class="uc-progress-track"><div class="uc-progress-fill" style="width:${st.pct}%;"></div></div>
               </button>
@@ -907,7 +969,26 @@
 
     const stats = computeListStats(activeList);
 
-    // 4. 当前选中单元的主操作台（模式切换：考前速背 vs 交互抽查 vs 打印）
+    // 两大独立主频道切换栏：🔤 单词单独过关  vs  📝 重点句单独过关
+    const channelTabsHtml = `
+      <div class="uc-channel-switcher">
+        <button class="uc-channel-btn ${UC_STATE.channel === 'words' ? 'active is-words' : ''}" onclick="window.ucSetChannel('words')">
+          <span class="uc-channel-icon">🔤</span>
+          <span class="uc-channel-text">
+            <strong>单词单独过关（${stats.wPass}/${stats.wTotal} 词）</strong>
+            <small>音标词卡 · 听音盲拼 · 字母积木 · 纯单词A4纸</small>
+          </span>
+        </button>
+        <button class="uc-channel-btn ${UC_STATE.channel === 'sentences' ? 'active is-sents' : ''}" onclick="window.ucSetChannel('sentences')">
+          <span class="uc-channel-icon">📝</span>
+          <span class="uc-channel-text">
+            <strong>重点句单独过关（${stats.sPass}/${stats.sTotal} 句）</strong>
+            <small>遮罩背诵 · 整句翻译 · 词块拼句 · 纯句子A4纸</small>
+          </span>
+        </button>
+      </div>
+    `;
+
     let stageHtml = '';
     if (UC_STATE.mode === 'drill') {
       const d = UC_STATE.drill;
@@ -915,14 +996,15 @@
         const rightCnt = d.results.filter(r => r.isCorrect).length;
         const wrongCnt = d.results.length - rightCnt;
         const acc = Math.round((rightCnt / Math.max(1, d.results.length)) * 100);
+        const isWordSession = d.scope.includes('word');
         stageHtml = `
-          <div class="zen-unit-block" style="text-align:center;padding:28px;">
+          <div class="zen-unit-block" style="text-align:center;padding:28px;margin-top:14px;">
             <div style="font-size:52px;margin-bottom:6px;">${acc === 100 ? '👑' : acc >= 80 ? '🏆' : '💪'}</div>
-            <h2 style="font-size:23px;font-weight:900;color:#0f172a;margin:0 0 6px;">
-              【${ucEsc(activeList.unit)}】过关抽查完成 · 得分 ${acc}%（${rightCnt}/${d.results.length}）
+            <h2 style="font-size:22px;font-weight:900;color:#0f172a;margin:0 0 6px;">
+              【${ucEsc(activeList.unit)}】${isWordSession ? '单词专项抽查' : '重点句专项抽查'}完成 · ${acc}%（${rightCnt}/${d.results.length}）
             </h2>
             <p style="font-size:14px;color:#64748b;margin-bottom:18px;">
-              ${wrongCnt === 0 ? '太厉害啦！本轮重点词句 100% 一次通关！' : `有 ${wrongCnt} 项已自动标红加入【未过关复测池】，趁热再过一遍就能彻底记住！`}
+              ${wrongCnt === 0 ? '太棒啦！全部一次过关！' : `有 ${wrongCnt} 项已标红加入错项池，立刻再测一遍就能牢记！`}
             </p>
             <div class="data-table-wrap" style="text-align:left;margin-bottom:20px;">
               <table class="data-table">
@@ -943,31 +1025,27 @@
             </div>
             <div style="display:flex;justify-content:center;gap:12px;flex-wrap:wrap;">
               ${wrongCnt > 0 ? `<button class="duo-btn primary" onclick="window.ucRetryWrong()">🔁 立即重测这 ${wrongCnt} 道错题</button>` : ''}
-              <button class="duo-btn indigo" onclick="window.ucStartDrill('${d.scope}')">🎲 重新全测一轮</button>
-              <button class="zen-btn-ghost" onclick="window.ucSetMode('study')">📖 返回背诵清单</button>
+              <button class="duo-btn indigo" onclick="window.ucStartDrill('${d.scope}', '${d.inputMode}', ${d.autoPlayAudio})">🎲 重新全测一轮</button>
+              <button class="zen-btn-ghost" onclick="window.ucSetMode('study')">📖 返回本单元清单</button>
             </div>
           </div>
         `;
       } else {
         const cur = d.items[d.index] || d.items[0];
         const isWord = cur._kind === 'word';
-        const isCnTarget = isChineseContent(cur.en);
-        const tilePreview = d.selectedTileIdxs
-          .map(i => (d.tilePool[i] ? d.tilePool[i].text : ''))
-          .join(isCnTarget ? '' : ' ');
 
         stageHtml = `
           <div class="zen-unit-block uc-drill-stage">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span class="badge" style="background:#eef2ff;color:#4338ca;font-weight:900;">
-                  ✍️ ${isWord ? '核心词默写' : '重点句翻译过关'} (${d.index + 1} / ${d.items.length})
+                <span class="badge" style="background:${isWord ? '#fdf2f8' : '#eef2ff'};color:${isWord ? '#be185d' : '#4338ca'};font-weight:900;">
+                  ${isWord ? (d.autoPlayAudio ? '🎧 单词听音盲拼' : '🔤 单词专项默写') : '✍️ 重点句翻译过关'} (${d.index + 1} / ${d.items.length})
                 </span>
-                ${(cur.tags || []).map(t => `<span class="badge status-gray">${ucEsc(t)}</span>`).join('')}
+                ${cur.phonetic ? `<span class="badge status-gray">${ucEsc(cur.phonetic)}</span>` : ''}
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <button class="zen-btn-ghost ${d.inputMode === 'type' ? 'active' : ''}" onclick="window.ucSetDrillInputMode('type')">⌨️ 键盘默写</button>
-                <button class="zen-btn-ghost ${d.inputMode === 'tiles' ? 'active' : ''}" onclick="window.ucSetDrillInputMode('tiles')">🧩 词块拼句</button>
+                <button class="zen-btn-ghost ${d.inputMode === 'type' ? 'active' : ''}" onclick="window.ucSetDrillInputMode('type')">⌨️ 键盘拼写</button>
+                <button class="zen-btn-ghost ${d.inputMode === 'tiles' ? 'active' : ''}" onclick="window.ucSetDrillInputMode('tiles')">${isWord ? '🔤 字母积木拼词' : '🧩 词块连词成句'}</button>
                 <button class="zen-btn-ghost" onclick="window.ucSetMode('study')">← 退出抽查</button>
               </div>
             </div>
@@ -975,19 +1053,19 @@
             <div class="uc-drill-prompt-box">
               <div style="flex:1;">
                 <div style="font-size:13px;font-weight:800;color:#6366f1;margin-bottom:6px;">
-                  ${isWord ? '请根据中文释义写出对应的英文单词 / 短语：' : '请将下面这句老师重点句翻译并准确默写出来：'}
+                  ${isWord ? '请听发音并结合中文释义，准确拼写出单词/短语：' : '请将下面这句本单元重点句完整默写/翻译出来：'}
                 </div>
                 <div style="font-size:22px;font-weight:900;color:#0f172a;line-height:1.45;">${ucEsc(cur.cn)}</div>
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <button class="zen-btn-ghost" onclick="window.ucToggleFirstLetter()">💡 ${d.showFirstLetter ? '隐藏首字母提示' : '提示首字母'}</button>
-                <button class="duo-btn primary" onclick="window.ucSpeak('${ucEsc(cur.en)}', '${ucEsc(cur.cn)}')">🔊 听标准读音</button>
+                <button class="duo-btn primary" onclick="window.ucSpeak('${ucEsc(cur.en)}', '${ucEsc(cur.cn)}')">🔊 播放读音</button>
               </div>
             </div>
 
             ${d.showFirstLetter ? `
               <div class="uc-hint-banner">
-                💡 <strong>首字母骨架提示：</strong><code>${ucEsc(buildFirstLetterHint(cur.en))}</code>
+                💡 <strong>首字母/字数提示：</strong><code>${ucEsc(buildFirstLetterHint(cur.en))}</code>（共 ${cur.en.length} 字符）
               </div>
             ` : ''}
 
@@ -1015,7 +1093,7 @@
             ` : `
               <div class="uc-tiles-answer-zone ${d.submitted ? (d.isCorrect ? 'is-right' : 'is-wrong') : ''}">
                 ${d.selectedTileIdxs.length === 0
-                  ? '<span style="color:#94a3b8;font-size:14px;">👆 点击下方词块，按正确语序拼出完整句子...</span>'
+                  ? `<span style="color:#94a3b8;font-size:14px;">👆 点击下方${isWord ? '字母' : '词块'}，按顺序拼出正确答案...</span>`
                   : d.selectedTileIdxs.map((poolIdx, pos) => `
                       <button class="uc-word-tile selected" ${d.submitted ? 'disabled' : `onclick="window.ucRemoveTileAt(${pos})"`}>
                         ${ucEsc(d.tilePool[poolIdx] ? d.tilePool[poolIdx].text : '')}
@@ -1041,20 +1119,20 @@
             ${d.submitted ? `
               <div class="uc-feedback-card ${d.isCorrect ? 'is-right' : 'is-wrong'}">
                 <div style="font-size:16px;font-weight:900;margin-bottom:8px;">
-                  ${d.isCorrect ? '🎉 回答正确！已标记为【🟢 已过关】' : '💡 差一点点，对照下面红笔标出的细节再看一遍：'}
+                  ${d.isCorrect ? '🎉 拼写完全正确！已标记为【🟢 已过关】' : '💡 差一点点，对照下面红底标出的错漏位置再记一遍：'}
                 </div>
-                <div style="font-size:16px;margin-bottom:6px;">
+                <div style="font-size:17px;margin-bottom:6px;">
                   <strong>标准答案：</strong><span style="font-weight:900;color:#0f172a;">${ucEsc(cur.en)}</span>
                   <button class="status-mini-btn" style="margin-left:8px;" onclick="window.ucSpeak('${ucEsc(cur.en)}', '${ucEsc(cur.cn)}')">🔊 跟读</button>
                 </div>
                 ${!d.isCorrect && d.diffHtml ? `
-                  <div style="font-size:15px;margin-bottom:8px;">
-                    <strong>逐词标红核对（红底为漏写/拼错词）：</strong>${d.diffHtml}
+                  <div style="font-size:16px;margin-bottom:8px;letter-spacing:${isWord ? '1.5px' : '0'};">
+                    <strong>${isWord ? '逐字母红笔纠错' : '逐词红笔纠错'}：</strong>${d.diffHtml}
                   </div>
                 ` : ''}
                 ${cur.tip ? `
                   <div style="font-size:13.5px;color:#9f1239;background:#fff1f2;padding:8px 12px;border-radius:8px;margin-top:6px;font-weight:700;">
-                    ⚠️ <strong>老师防坑批注：</strong>${ucEsc(cur.tip)}
+                    ⚠️ <strong>记忆与防坑提示：</strong>${ucEsc(cur.tip)}
                   </div>
                 ` : ''}
               </div>
@@ -1062,56 +1140,128 @@
           </div>
         `;
       }
-    } else {
-      // Study mode: 考前速背与家长口头抽查清单
-      const sents = (activeList.sentences || []).map(x => Object.assign({ _kind: 'sentence' }, x));
-      const words = (activeList.words || []).map(x => Object.assign({ _kind: 'word' }, x));
-      let displayItems = [];
-      if (UC_STATE.studyFilter === 'sentence') displayItems = sents;
-      else if (UC_STATE.studyFilter === 'word') displayItems = words;
-      else if (UC_STATE.studyFilter === 'unpassed') displayItems = [...sents, ...words].filter(x => getItemStatus(activeList.id, x.id) !== 'pass');
-      else displayItems = [...sents, ...words];
+    } else if (UC_STATE.channel === 'words') {
+      // ==================== 🔤 单词单独过关频道 ====================
+      const allWords = (activeList.words || []).map(x => Object.assign({ _kind: 'word' }, x));
+      const words = UC_STATE.onlyUnpassed
+        ? allWords.filter(w => getItemStatus(activeList.id, w.id) !== 'pass')
+        : allWords;
 
       stageHtml = `
-        <div class="zen-unit-block" style="margin-top:16px;">
+        <div class="zen-unit-block" style="margin-top:14px;">
           <div class="uc-unit-toolbar">
             <div>
               <h2 style="margin:0 0 4px;font-size:19px;font-weight:900;color:#0f172a;">
-                ${ucEsc(activeList.title || activeList.unit)}
+                🔤 【${ucEsc(activeList.unit)}】核心单词单独过关
               </h2>
               <div style="font-size:13px;color:#64748b;">
-                ${ucEsc(activeList.sourceNote || '')} · 总过关进度 <strong>${stats.passed}/${stats.total}</strong>（${stats.pct}%）
+                单词已过关 <strong>${stats.wPass}/${stats.wTotal}</strong>（${stats.wPct}%）· 支持独立盲听拼写、字母积木拼词与纯单词 A4 打印
               </div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="duo-btn primary" onclick="window.ucStartDrill('sentence')">✍️ 抽查重点句 (${stats.sTotal})</button>
-              <button class="duo-btn indigo" onclick="window.ucStartDrill('word')">🔤 听写核心词 (${stats.wTotal})</button>
-              <button class="zen-btn-ghost" onclick="window.ucStartDrill('unpassed')" style="border-color:#fda4af;color:#be123c;font-weight:800;">🔁 只测未过关 (${stats.total - stats.passed})</button>
-              <button class="zen-btn-ghost" onclick="window.ucPrintSheet()">🖨️ 打印默写纸</button>
-              <button class="zen-btn-ghost" onclick="window.ucOpenImport('${activeList.id}')">✏️ 编辑/追加词句</button>
+              <button class="duo-btn primary" onclick="window.ucStartDrill('word', 'type', true)">🎧 听音盲拼 (${stats.wTotal}词)</button>
+              <button class="duo-btn indigo" onclick="window.ucStartDrill('word', 'tiles', false)">🔤 字母积木拼词</button>
+              <button class="zen-btn-ghost" style="border-color:#fda4af;color:#be123c;font-weight:800;" onclick="window.ucStartDrill('unpassed_word', 'type', true)">🔁 只测未过关词 (${stats.wTotal - stats.wPass})</button>
+              <button class="zen-btn-ghost" onclick="window.ucPrintSheet('words')">🖨️ 打印纯单词纸</button>
+              <button class="zen-btn-ghost" onclick="window.ucOpenImport('${activeList.id}')">✏️ 追加单词</button>
             </div>
           </div>
 
           <div class="uc-subtoolbar">
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="uc-mini-tab ${UC_STATE.studyFilter === 'all' ? 'active' : ''}" onclick="window.ucSetStudyFilter('all')">全部 (${stats.total})</button>
-              <button class="uc-mini-tab ${UC_STATE.studyFilter === 'sentence' ? 'active' : ''}" onclick="window.ucSetStudyFilter('sentence')">📝 重点句 (${stats.sTotal})</button>
-              <button class="uc-mini-tab ${UC_STATE.studyFilter === 'word' ? 'active' : ''}" onclick="window.ucSetStudyFilter('word')">🔤 核心词 (${stats.wTotal})</button>
-              <button class="uc-mini-tab ${UC_STATE.studyFilter === 'unpassed' ? 'active' : ''}" onclick="window.ucSetStudyFilter('unpassed')">🔴 未过关 (${stats.total - stats.passed})</button>
+              <button class="uc-mini-tab ${!UC_STATE.onlyUnpassed ? 'active' : ''}" onclick="window.ucSetOnlyUnpassed(false)">全部单词 (${stats.wTotal})</button>
+              <button class="uc-mini-tab ${UC_STATE.onlyUnpassed ? 'active' : ''}" onclick="window.ucSetOnlyUnpassed(true)">🔴 仅看未过关 (${stats.wTotal - stats.wPass})</button>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="uc-mini-tab ${UC_STATE.maskMode === 'none' ? 'active' : ''}" onclick="window.ucSetMask('none')">👁️ 全部显示</button>
+              <button class="uc-mini-tab ${UC_STATE.maskMode === 'hide_en' ? 'active' : ''}" onclick="window.ucSetMask('hide_en')">🙈 遮英文背拼写</button>
+              <button class="uc-mini-tab ${UC_STATE.maskMode === 'hide_cn' ? 'active' : ''}" onclick="window.ucSetMask('hide_cn')">🙈 遮中文测词义</button>
+            </div>
+          </div>
+
+          ${words.length === 0 ? `
+            <div style="text-align:center;padding:30px;color:#15803d;font-weight:800;">
+              🎉 太棒了！本单元单词已全部过关！
+            </div>
+          ` : `
+            <div class="uc-word-cards-grid">
+              ${words.map((w, idx) => {
+                const st = getItemStatus(activeList.id, w.id);
+                const peekKey = getProgressKey(activeList.id, w.id);
+                const isPeeked = Boolean(UC_STATE.peekIds[peekKey]);
+                const hideEn = UC_STATE.maskMode === 'hide_en' && !isPeeked;
+                const hideCn = UC_STATE.maskMode === 'hide_cn' && !isPeeked;
+
+                return `
+                  <div class="uc-word-card status-${st}">
+                    <div class="uc-word-card-top">
+                      <span class="uc-item-idx">词 ${idx + 1}</span>
+                      <div style="display:flex;gap:5px;">
+                        <button class="status-mini-btn" onclick="window.ucSpeak('${ucEsc(w.en)}', '${ucEsc(w.cn)}')" title="播放标准读音">🔊</button>
+                        <button class="status-mini-btn ${st === 'pass' ? 'is-pass' : ''}" onclick="window.ucMarkItem('${activeList.id}', '${w.id}', '${st === 'pass' ? 'todo' : 'pass'}')">${st === 'pass' ? '🟢 过关' : '✓ 会了'}</button>
+                        <button class="status-mini-btn ${st === 'fail' ? 'is-fail' : ''}" onclick="window.ucMarkItem('${activeList.id}', '${w.id}', 'fail')">${st === 'fail' ? '🔴 重背' : '✕ 忘了'}</button>
+                      </div>
+                    </div>
+                    <div class="uc-word-en ${hideEn ? 'uc-masked' : ''}" ${hideEn ? `onclick="window.ucTogglePeek('${peekKey}')"` : ''}>
+                      ${hideEn ? '🙈 点击核对拼写' : `${ucEsc(w.en)} ${w.phonetic ? `<span class="uc-phonetic">${ucEsc(w.phonetic)}</span>` : ''}`}
+                    </div>
+                    <div class="uc-word-cn ${hideCn ? 'uc-masked' : ''}" ${hideCn ? `onclick="window.ucTogglePeek('${peekKey}')"` : ''}>
+                      ${hideCn ? '🙈 点击核对词义' : ucEsc(w.cn)}
+                    </div>
+                    ${w.tip ? `<div class="uc-item-tip">💡 ${ucEsc(w.tip)}</div>` : ''}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+      `;
+    } else {
+      // ==================== 📝 重点句单独过关频道 ====================
+      const allSents = (activeList.sentences || []).map(x => Object.assign({ _kind: 'sentence' }, x));
+      const sents = UC_STATE.onlyUnpassed
+        ? allSents.filter(s => getItemStatus(activeList.id, s.id) !== 'pass')
+        : allSents;
+
+      stageHtml = `
+        <div class="zen-unit-block" style="margin-top:14px;">
+          <div class="uc-unit-toolbar">
+            <div>
+              <h2 style="margin:0 0 4px;font-size:19px;font-weight:900;color:#0f172a;">
+                📝 【${ucEsc(activeList.unit)}】重点句子单独过关
+              </h2>
+              <div style="font-size:13px;color:#64748b;">
+                重点句已过关 <strong>${stats.sPass}/${stats.sTotal}</strong>（${stats.sPct}%）· ${ucEsc(activeList.sourceNote || '')}
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="duo-btn primary" onclick="window.ucStartDrill('sentence', 'type', false)">✍️ 键盘默写重点句 (${stats.sTotal})</button>
+              <button class="duo-btn indigo" onclick="window.ucStartDrill('sentence', 'tiles', false)">🧩 词块连词成句</button>
+              <button class="zen-btn-ghost" style="border-color:#fda4af;color:#be123c;font-weight:800;" onclick="window.ucStartDrill('unpassed_sentence', 'type', false)">🔁 只测未过关句 (${stats.sTotal - stats.sPass})</button>
+              <button class="zen-btn-ghost" onclick="window.ucPrintSheet('sentences')">🖨️ 打印纯句子卷</button>
+              <button class="zen-btn-ghost" onclick="window.ucPrintSheet('both')">🖨️ 词+句合订卷</button>
+              <button class="zen-btn-ghost" onclick="window.ucOpenImport('${activeList.id}')">✏️ 追加句子</button>
+            </div>
+          </div>
+
+          <div class="uc-subtoolbar">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="uc-mini-tab ${!UC_STATE.onlyUnpassed ? 'active' : ''}" onclick="window.ucSetOnlyUnpassed(false)">全部句子 (${stats.sTotal})</button>
+              <button class="uc-mini-tab ${UC_STATE.onlyUnpassed ? 'active' : ''}" onclick="window.ucSetOnlyUnpassed(true)">🔴 仅看未过关 (${stats.sTotal - stats.sPass})</button>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button class="uc-mini-tab ${UC_STATE.maskMode === 'none' ? 'active' : ''}" onclick="window.ucSetMask('none')">👁️ 全部显示</button>
               <button class="uc-mini-tab ${UC_STATE.maskMode === 'hide_en' ? 'active' : ''}" onclick="window.ucSetMask('hide_en')">🙈 遮英文背诵</button>
-              <button class="uc-mini-tab ${UC_STATE.maskMode === 'hide_cn' ? 'active' : ''}" onclick="window.ucSetMask('hide_cn')">🙈 遮中文自测</button>
+              <button class="uc-mini-tab ${UC_STATE.maskMode === 'hide_cn' ? 'active' : ''}" onclick="window.ucSetMask('hide_cn')">🙈 遮中文翻译</button>
             </div>
           </div>
 
           <div class="uc-items-list">
-            ${displayItems.length === 0 ? `
+            ${sents.length === 0 ? `
               <div style="text-align:center;padding:28px;color:#15803d;font-weight:800;">
-                🎉 太棒了！该筛选下全部条目都已过关！
+                🎉 太棒了！本单元重点句子已全部过关！
               </div>
-            ` : displayItems.map((it, idx) => {
+            ` : sents.map((it, idx) => {
               const st = getItemStatus(activeList.id, it.id);
               const peekKey = getProgressKey(activeList.id, it.id);
               const isPeeked = Boolean(UC_STATE.peekIds[peekKey]);
@@ -1120,24 +1270,20 @@
 
               return `
                 <div class="uc-item-row status-${st}">
-                  <div class="uc-item-idx">${it._kind === 'sentence' ? `句${idx + 1}` : `词${idx + 1}`}</div>
+                  <div class="uc-item-idx">句 ${idx + 1}</div>
                   <div class="uc-item-main">
-                    <div class="uc-item-cn ${hideCn ? 'uc-masked' : ''}" ${hideCn ? `onclick="window.ucTogglePeek('${peekKey}')" title="点击偷看中文"` : ''}>
-                      ${hideCn ? '🙈 点击查看中文释义' : ucEsc(it.cn)}
+                    <div class="uc-item-cn ${hideCn ? 'uc-masked' : ''}" ${hideCn ? `onclick="window.ucTogglePeek('${peekKey}')"` : ''}>
+                      ${hideCn ? '🙈 点击查看中文题目' : ucEsc(it.cn)}
                     </div>
-                    <div class="uc-item-en ${hideEn ? 'uc-masked' : ''}" ${hideEn ? `onclick="window.ucTogglePeek('${peekKey}')" title="点击核对标准英文"` : ''}>
-                      ${hideEn ? '🙈 看上方中文先背一遍，点击核对答案' : `${ucEsc(it.en)} ${it.phonetic ? `<span class="uc-phonetic">${ucEsc(it.phonetic)}</span>` : ''}`}
+                    <div class="uc-item-en ${hideEn ? 'uc-masked' : ''}" ${hideEn ? `onclick="window.ucTogglePeek('${peekKey}')"` : ''}>
+                      ${hideEn ? '🙈 看中文先背一遍，点击核对英文答案' : ucEsc(it.en)}
                     </div>
                     ${it.tip ? `<div class="uc-item-tip">⚠️ ${ucEsc(it.tip)}</div>` : ''}
                   </div>
                   <div class="uc-item-ops">
-                    <button class="status-mini-btn" onclick="window.ucSpeak('${ucEsc(it.en)}', '${ucEsc(it.cn)}')" title="朗读发音">🔊</button>
-                    <button class="status-mini-btn ${st === 'pass' ? 'is-pass' : ''}" onclick="window.ucMarkItem('${activeList.id}', '${it.id}', '${st === 'pass' ? 'todo' : 'pass'}')" title="家长口头抽查通过">
-                      ${st === 'pass' ? '🟢 已过关' : '✓ 过关'}
-                    </button>
-                    <button class="status-mini-btn ${st === 'fail' ? 'is-fail' : ''}" onclick="window.ucMarkItem('${activeList.id}', '${it.id}', 'fail')" title="标记待重测">
-                      ${st === 'fail' ? '🔴 待重测' : '✕ 没记住'}
-                    </button>
+                    <button class="status-mini-btn" onclick="window.ucSpeak('${ucEsc(it.en)}', '${ucEsc(it.cn)}')" title="整句朗读">🔊</button>
+                    <button class="status-mini-btn ${st === 'pass' ? 'is-pass' : ''}" onclick="window.ucMarkItem('${activeList.id}', '${it.id}', '${st === 'pass' ? 'todo' : 'pass'}')">${st === 'pass' ? '🟢 已过关' : '✓ 过关'}</button>
+                    <button class="status-mini-btn ${st === 'fail' ? 'is-fail' : ''}" onclick="window.ucMarkItem('${activeList.id}', '${it.id}', 'fail')">${st === 'fail' ? '🔴 待重测' : '✕ 没记住'}</button>
                   </div>
                 </div>
               `;
@@ -1151,22 +1297,23 @@
       <div class="zen-home-wrap">
         ${headerHtml}
         ${unitCardsHtml}
+        ${channelTabsHtml}
         ${stageHtml}
       </div>
     `;
   }
 
   // --------------------------------------------------------------------------
-  // 暴露全局交互接口（供 HTML onclick 与测试脚本调用）
+  // 暴露全局交互接口
   // --------------------------------------------------------------------------
   window.renderUnitChecklistView = renderUnitChecklistView;
-  window.openUnitChecklistForSubject = function (subjName, semCode, unitHint) {
+  window.openUnitChecklistForSubject = function (subjName, semCode, channel = 'words', unitHint = '') {
     if (subjName) UC_STATE.subject = subjName;
     if (semCode && semCode !== 'ALL') UC_STATE.semester = semCode;
+    if (channel === 'words' || channel === 'sentences') UC_STATE.channel = channel;
     if (unitHint) {
       const matched = getAllUnitChecklists().find(x =>
-        x.subject === UC_STATE.subject &&
-        (x.unit.includes(unitHint) || unitHint.includes(x.unit))
+        x.subject === UC_STATE.subject && (x.unit.includes(unitHint) || unitHint.includes(x.unit))
       );
       if (matched) UC_STATE.activeListId = matched.id;
     }
@@ -1193,12 +1340,19 @@
     UC_STATE.peekIds = {};
     renderUnitChecklistView();
   };
+  window.ucSetChannel = function (ch) {
+    UC_STATE.channel = ch;
+    UC_STATE.mode = 'study';
+    UC_STATE.onlyUnpassed = false;
+    UC_STATE.peekIds = {};
+    renderUnitChecklistView();
+  };
   window.ucSetMode = function (mode) {
     UC_STATE.mode = mode;
     renderUnitChecklistView();
   };
-  window.ucSetStudyFilter = function (f) {
-    UC_STATE.studyFilter = f;
+  window.ucSetOnlyUnpassed = function (flag) {
+    UC_STATE.onlyUnpassed = Boolean(flag);
     renderUnitChecklistView();
   };
   window.ucSetMask = function (m) {
@@ -1255,7 +1409,6 @@
   window.ucExportBackup = exportUnitChecklistsBackup;
   window.ucImportBackupFile = importUnitChecklistsBackupFromFile;
 
-  // 供自动化测试使用的导出句柄
   window.__UC_TEST_API = {
     gradeUnitCheckAnswer,
     buildFirstLetterHint,

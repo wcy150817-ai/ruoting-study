@@ -1142,7 +1142,7 @@ body {
 }
 
 /* ============================================================================
-   🦊 魔法少女狐伊丝 (Magical Girl Huyisi) · 奇喵魔法学府卡通与可视化图表系统样式
+   🎓 学习舱活力主题与可视化图表系统样式
 ============================================================================ */
 
 body.theme-huyisi {
@@ -1195,7 +1195,7 @@ body.theme-huyisi .stage-control-bar {
   box-shadow: 0 5px 15px rgba(236, 72, 153, 0.6);
 }
 
-/* 🏰 狐伊丝奇喵魔法学府 Hero 圣殿横幅 */
+/* 🏰 学习舱 Hero 横幅 */
 .huyisi-hero-banner {
   background: linear-gradient(135deg, #fff5f7 0%, #f5f3ff 52%, #eef2ff 100%);
   border: 2px solid #f9a8d4;
@@ -1572,7 +1572,7 @@ body.theme-huyisi .stage-control-bar {
   50% { transform: scale(1.08); }
 }
 
-/* 🦊 右下角常驻狐伊丝互动小精灵 */
+/* 🎓 右下角常驻快捷练习悬浮按钮 */
 .huyisi-floating-widget {
   position: fixed;
   bottom: 22px;
@@ -1663,7 +1663,7 @@ body.theme-huyisi .stage-control-bar {
   }
 }
 /* ============================================================================
-   🏠 极简引导式首页 (Guided Home) & 🦊 狐伊丝陪学逐题弹出舱 (One-by-One Quiz Modal)
+   🏠 极简引导式首页 (Guided Home) & 🎓 逐题弹出式互动闯关舱 (One-by-One Quiz Modal)
 ============================================================================ */
 
 .nav-tab-highlight {
@@ -1799,7 +1799,7 @@ body.theme-huyisi .stage-control-bar {
   background: #f1f5f9;
 }
 
-/* 🦊 狐伊丝陪学 · 一题一题弹出式快速检测弹窗 (One-by-One Quiz Modal) */
+/* 🎓 逐题弹出式快速检测弹窗 (One-by-One Quiz Modal) */
 .quiz-modal-backdrop {
   position: fixed;
   inset: 0;
@@ -2052,7 +2052,7 @@ body.theme-huyisi .stage-control-bar {
   border-bottom: 1px solid #334155;
 }
 
-/* 顶部双卡：左「Khan Academy 继续学习 (Up Next)」，右「Duolingo 每日小目标与狐伊丝学伴」 */
+/* 顶部双卡：左「Khan Academy 继续学习 (Up Next)」，右「每日小目标与学情助手」 */
 .clean-gamified-top-grid {
   display: grid;
   grid-template-columns: 1.35fr 1fr;
@@ -2170,7 +2170,7 @@ body.theme-huyisi .stage-control-bar {
   color: #4f46e5;
 }
 
-/* 右侧：Duolingo 每日小目标 + Prodigy 狐伊丝学伴卡 */
+/* 右侧：每日小目标 + 学习助手卡 */
 .duo-companion-goal-card {
   background: #ffffff;
   border: 2px solid #e2e8f0;
@@ -5432,7 +5432,7 @@ details[open] .drawer-exp-body {
   left: 135%;
 }
 
-/* 狐伊丝头像轻盈呼吸悬浮动效 */
+/* 悬浮按钮轻盈呼吸动效 */
 .brand-mascot-avatar,
 .huyisi-float-avatar-wrap {
   animation: mascotIdleFloat 3.4s ease-in-out infinite;
@@ -9044,5 +9044,102 @@ html, body {
   }
   .uc-item-row {
     flex-direction: column;
+  }
+}
+
+/* 🔤 单词单独过关 vs 📝 重点句单独过关 双频道与卡片网格 */
+.uc-channel-switcher {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 14px;
+}
+.uc-channel-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  padding: 14px 18px;
+  border-radius: 16px;
+  border: 2px solid #e2e8f0;
+  background: #ffffff;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.uc-channel-btn:hover {
+  border-color: #818cf8;
+  transform: translateY(-1px);
+}
+.uc-channel-btn.active.is-words {
+  border-color: #ec4899;
+  background: linear-gradient(135deg, #fdf2f8 0%, #ffffff 100%);
+  box-shadow: 0 8px 20px rgba(236, 72, 153, 0.14);
+}
+.uc-channel-btn.active.is-sents {
+  border-color: #4f46e5;
+  background: linear-gradient(135deg, #eef2ff 0%, #ffffff 100%);
+  box-shadow: 0 8px 20px rgba(79, 70, 229, 0.14);
+}
+.uc-channel-icon {
+  font-size: 28px;
+  line-height: 1;
+}
+.uc-channel-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.uc-channel-text strong {
+  font-size: 16px;
+  font-weight: 900;
+  color: #0f172a;
+}
+.uc-channel-text small {
+  font-size: 12.5px;
+  color: #64748b;
+  font-weight: 600;
+}
+.uc-word-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+.uc-word-card {
+  border: 1.5px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 13px 15px;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.uc-word-card.status-pass {
+  border-color: #86efac;
+  background: #f0fdf4;
+}
+.uc-word-card.status-fail {
+  border-color: #fda4af;
+  background: #fff1f2;
+}
+.uc-word-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.uc-word-en {
+  font-size: 19px;
+  font-weight: 900;
+  color: #4338ca;
+  letter-spacing: 0.3px;
+}
+.uc-word-cn {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #1e293b;
+}
+@media (max-width: 680px) {
+  .uc-channel-switcher {
+    grid-template-columns: 1fr;
   }
 }

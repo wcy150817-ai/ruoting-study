@@ -3267,35 +3267,35 @@ function renderCurriculumModalContent() {
 }
 
 // ============================================================================
-// 🦊 魔法少女狐伊丝 (Magical Girl Huyisi) · 奇喵魔法学府互动与可视化图表引擎
+// 🎓 学习伙伴 · 互动激励与可视化图表引擎
 // ============================================================================
 
 const HUYISI_OUTFITS = {
   welcome: {
-    img: '/assets/huyisi_welcome.jpg',
-    label: '🌟 星杖学府装',
-    title: '奇喵魔法学府·星辉导师 狐伊丝'
+    img: '/assets/study_mascot.svg',
+    label: '🎓 启航徽章',
+    title: '全科学习伙伴 · 启航模式'
   },
   victory: {
-    img: '/assets/huyisi_victory.jpg',
-    label: '⚔️ 光剑战袍装',
-    title: '高分满贯·光剑魔女 狐伊丝'
+    img: '/assets/study_victory.svg',
+    label: '🏆 通关奖杯',
+    title: '高分满贯 · 通关模式'
   },
   detective: {
-    img: '/assets/huyisi_detective.jpg',
-    label: '🔍 猫小九侦探装',
-    title: '错题破案·名侦探 狐伊丝 & 猫小九'
+    img: '/assets/study_detective.svg',
+    label: '🔍 错题排查',
+    title: '错题攻坚 · 精准排雷模式'
   }
 };
 
 const HUYISI_QUOTES = [
-  '🦊 狐伊丝：“若婷学姐欢迎回来！在奇喵魔法学府里，每一道考点都是一颗等待点亮的星钻✨！今天我们先收服初一上的哪一颗？”',
-  '🐾 猫小九：“喵呜～做有理数混合运算时，看到括号前面站着『-24』，一定要把负号打包带进括号每一项，别中了黑魔法陷阱哦！”',
-  '⚔️ 狐伊丝：“哇！若婷学姐在调研卷里把『圆在数轴滚动2024』和『国庆8万人限流』两道三星大魔王题全都满分斩杀了！白棋墨看了都要鼓掌！”',
-  '🔮 狐伊丝：“遇到绝对值求和最小值别慌，念出本小姐的光剑咒语——『两站之间段内平，三站设在正中央（奇点取中法）』，一秒破阵！”',
-  '🌸 狐伊丝：“还记得除法没有分配律吗？除号在括号前面时，必须乖乖先通分算括号里面，倒过来乘才能召唤分配律哦！”',
-  '🌟 猫小九：“若婷学姐在《中秋作业》里主动二刷救回 8 道题的习惯太帅啦！只要没算出确凿反例，千万要相信自己第一遍算对的答案！”',
-  '🎲 狐伊丝：“不知道先看哪一题？点右上角的『🎲 抽今日闯关题』，让我的魔法星杖为你挑一张幸运卷轴吧！”'
+  '🌟 欢迎回来！每一个考点都是一颗等待点亮的星星，今天先攻克哪一节？',
+  '📌 做有理数混合运算时，看到括号前面有负号或负数，一定要把负号带进括号每一项哦！',
+  '🏆 调研卷里的数轴周期题和限流应用题都拿了满分，保持这份冷静和节奏！',
+  '💡 遇到绝对值求和最小值别慌：记住“两站之间段内平，三站设在正中央（奇点取中法）”，一秒破题！',
+  '✏️ 除法没有分配律：除号在括号前面时，必须先通分算括号里面，再转化为乘法计算！',
+  '✅ 主动二刷自查的习惯特别棒！只要没有算出确凿反例，相信自己第一遍算对的结果！',
+  '🎲 不知道先练哪一题？点右上角按钮抽一组今日同步闯关题吧！'
 ];
 
 function cycleHuyisiQuote() {
@@ -3303,7 +3303,7 @@ function cycleHuyisiQuote() {
   const q = HUYISI_QUOTES[STATE.huyisiQuoteIndex];
   const heroBox = document.getElementById('huyisiHeroSpeech');
   const floatBox = document.getElementById('huyisiFloatText');
-  if (heroBox) heroBox.innerHTML = `${q} <span style="font-size:11px;color:#ec4899;font-weight:700;margin-left:6px;">[点击换一句 💬]</span>`;
+  if (heroBox) heroBox.innerHTML = `${q} <span style="font-size:11px;color:#4f46e5;font-weight:700;margin-left:6px;">[点击换一句 💬]</span>`;
   if (floatBox) floatBox.textContent = q;
 }
 
@@ -3323,15 +3323,15 @@ function toggleFloatingMenu() {
   const keys = Object.keys(HUYISI_OUTFITS);
   const nextIdx = (keys.indexOf(STATE.huyisiOutfit) + 1) % keys.length;
   setHuyisiOutfit(keys[nextIdx]);
-  showToast('🦊 狐伊丝换上了【' + HUYISI_OUTFITS[keys[nextIdx]].label + '】并给你送上一句悄悄话✨');
+  showToast('✨ 已切换为【' + HUYISI_OUTFITS[keys[nextIdx]].label + '】并刷新学习提示');
 }
 
 function toggleCartoonTheme() {
   STATE.cartoonTheme = !STATE.cartoonTheme;
   document.body.classList.toggle('theme-huyisi', STATE.cartoonTheme);
   const btn = document.getElementById('themeToggleBtn');
-  if (btn) btn.textContent = STATE.cartoonTheme ? '🦊 魔法皮肤' : '🎓 经典皮肤';
-  showToast(STATE.cartoonTheme ? '🦊 已切换为「魔法少女狐伊丝·奇喵学府」卡通主题！' : '🎓 已切换为「经典学霸」清爽教研主题！');
+  if (btn) btn.textContent = STATE.cartoonTheme ? '🎨 活力主题' : '🎓 经典主题';
+  showToast(STATE.cartoonTheme ? '🎨 已切换为「活力糖果」学习主题！' : '🎓 已切换为「经典清爽」教研主题！');
 }
 
 function burstMagicConfetti() {
@@ -3361,7 +3361,7 @@ function triggerRandomLuckyQuest() {
   const picked = targetPool[Math.floor(Math.random() * targetPool.length)];
   if (picked) {
     burstMagicConfetti();
-    showToast(`🎲 狐伊丝为你抽中今日幸运闯关卷轴：【${picked.subject} · ${picked.corePoint}】！`);
+    showToast(`🎲 已为你抽中今日幸运闯关考点：【${picked.subject} · ${picked.corePoint}】！`);
     openMicroDrawer(picked.id);
   }
 }
@@ -3586,7 +3586,7 @@ function renderMagicConstellationMatrixHtml(kps, subjects, stageOpt, allKps) {
       <div class="section-header">
         <div>
           <div class="section-title" style="color:#831843;">
-            🌟 狐伊丝的「万千世界魔法星图」互动宝石矩阵 · 当前视角：【${stageOpt.shortLabel} (${kps.length}颗星钻)】
+            🌟 全科知识点「互动星图」宝石矩阵 · 当前视角：【${stageOpt.shortLabel} (${kps.length}颗星钻)】
           </div>
           <div class="section-subtitle">
             每一颗宝石代表一个必考核心掌握点！<strong>🌟翡翠绿=已吃透</strong> · <strong>⭐琥珀黄=复习中</strong> · <strong>🔥火焰红=待攻克错题</strong> · <strong>🌸L1 / 🔮L2 / 👑L3=待检测</strong>。点击任意宝石直接打开题目卷轴！
@@ -3962,8 +3962,11 @@ function renderSchoolProgressBannerHtml(curSubjName, curSem, subjSemKps) {
           </div>
         </div>
         <div class="school-progress-right">
-          <button class="duo-btn indigo" style="padding:8px 14px;font-size:13px;" onclick="if(typeof openUnitChecklistForSubject==='function')openUnitChecklistForSubject('${curSubjName}','${curSem}')">
-            📋 <span>单元词句过关</span>
+          <button class="duo-btn indigo" style="padding:8px 12px;font-size:12.5px;" onclick="if(typeof openUnitChecklistForSubject==='function')openUnitChecklistForSubject('${curSubjName}','${curSem}','words')">
+            🔤 <span>单元单词</span>
+          </button>
+          <button class="duo-btn indigo" style="padding:8px 12px;font-size:12.5px;" onclick="if(typeof openUnitChecklistForSubject==='function')openUnitChecklistForSubject('${curSubjName}','${curSem}','sentences')">
+            📝 <span>单元句子</span>
           </button>
           <button class="duo-btn primary school-dictation-btn" onclick="openDictationModal('${curSubjName}')">
             🎧 <span>${curSubjName}听写</span>
@@ -4004,8 +4007,11 @@ function renderSchoolProgressBannerHtml(curSubjName, curSem, subjSemKps) {
             <option value="18" ${week === 18 ? 'selected' : ''}>第18周 (全册结课)</option>
           </select>
         </label>
-        <button class="duo-btn indigo" style="padding:8px 14px;font-size:13px;" onclick="if(typeof openUnitChecklistForSubject==='function')openUnitChecklistForSubject('${curSubjName}','${curSem}')">
-          📋 <span>单元词句过关</span>
+        <button class="duo-btn indigo" style="padding:8px 12px;font-size:12.5px;" onclick="if(typeof openUnitChecklistForSubject==='function')openUnitChecklistForSubject('${curSubjName}','${curSem}','words')">
+          🔤 <span>单元单词</span>
+        </button>
+        <button class="duo-btn indigo" style="padding:8px 12px;font-size:12.5px;" onclick="if(typeof openUnitChecklistForSubject==='function')openUnitChecklistForSubject('${curSubjName}','${curSem}','sentences')">
+          📝 <span>单元句子</span>
         </button>
         <button class="duo-btn primary school-dictation-btn" onclick="openDictationModal('${curSubjName}')">
           🎧 <span>${curSubjName}听写</span>
@@ -4691,10 +4697,10 @@ function renderMacroView() {
         ${curSubjName === '英语' ? `
           <div class="phonics-hero-banner">
             <div style="display:flex;align-items:center;gap:14px;flex:1;min-width:260px;">
-              <img src="/assets/huyisi_welcome.jpg" alt="狐伊丝" style="width:58px;height:58px;border-radius:18px;object-fit:cover;object-position:top;border:2.5px solid #ec4899;flex-shrink:0;" />
+              <img src="/assets/study_mascot.svg" alt="学习助手" style="width:58px;height:58px;border-radius:18px;object-fit:cover;object-position:top;border:2.5px solid #ec4899;flex-shrink:0;" />
               <div>
                 <div style="font-size:18px;font-weight:900;color:#831843;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                  <span>🎙️ 狐伊丝·英语自然拼读与 48 国际音标全息点读舱</span>
+                  <span>🎙️ 英语自然拼读与 48 国际音标全息点读舱</span>
                   <span class="badge status-red">🔥 专治听写字母颠倒 & 辨音题</span>
                 </div>
                 <div style="font-size:13.5px;color:#475569;margin-top:4px;">
@@ -5388,8 +5394,8 @@ function openMicroDrawer(kpId) {
   content.innerHTML = `
     <div class="drawer-header" style="background:linear-gradient(90deg,#2e1065,#4c1d95,#831843);">
       <div style="display:flex;align-items:center;gap:14px;">
-        <img src="${kp.status.includes('已吃透') ? '/assets/huyisi_victory.jpg' : kp.status.includes('未掌握') ? '/assets/huyisi_detective.jpg' : '/assets/huyisi_welcome.jpg'}"
-             alt="狐伊丝" style="width:56px;height:56px;border-radius:16px;object-fit:cover;border:2px solid #f9a8d4;box-shadow:0 4px 12px rgba(236,72,153,0.4);" />
+        <img src="${kp.status.includes('已吃透') ? '/assets/study_victory.svg' : kp.status.includes('未掌握') ? '/assets/study_detective.svg' : '/assets/study_mascot.svg'}"
+             alt="学习助手" style="width:56px;height:56px;border-radius:16px;object-fit:cover;border:2px solid #f9a8d4;box-shadow:0 4px 12px rgba(236,72,153,0.4);" />
         <div>
           <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap;">
             <span class="brand-badge">${subjIconSvg(kp.subject, 14)} ${kp.subject} · ${kp.semester}</span>
@@ -6325,7 +6331,7 @@ async function quickUpdateStatus(kpId, newStatus) {
     if (newStatus.includes('已吃透')) {
       burstMagicConfetti();
       setHuyisiOutfit('victory');
-      showToast(`🎉 狐伊丝欢呼：恭喜若婷学姐成功封印「${kpId}」！星辉魔力 +120 ✨（已同步至 Obsidian）`);
+      showToast(`🎉 太棒了！恭喜成功掌握「${kpId}」✨`);
     } else {
       showToast(`✅ 已将「${kpId}」更新为 ${newStatus}（下次复查：${nextReview}），已同步写回 Obsidian！`);
     }
@@ -6370,7 +6376,7 @@ async function saveMicroDrawerChanges(kpId) {
 }
 
 // ============================================================================
-// 🦊 真·狐伊丝陪学 · 四合一互动学习舱 (Learn闯关 / 3D闪卡 / Match消消乐 / Scratch积木拆解)
+// 🎓 全科互动陪学 · 四合一互动学习舱 (Learn闯关 / 3D闪卡 / Match消消乐 / Scratch积木拆解)
 // ============================================================================
 
 function formatDurationSec(sec) {
@@ -7275,7 +7281,7 @@ async function judgeAndNextQuizQuestion(newStatus) {
   const nextReview = addDaysISO(days);
   const todayStr = new Date().toISOString().slice(0, 10);
   const modeLabel = q.studyStyle === 'flashcard' ? '3D闪卡' : q.studyStyle === 'blocks' ? '积木拆解' : '闯关快测';
-  const autoNote = `[狐伊丝·${modeLabel}] 用时 ${elapsed}秒 | 锦囊×${usedHints} | 判定为 ${newStatus}`;
+  const autoNote = `[学习舱·${modeLabel}] 用时 ${elapsed}秒 | 锦囊×${usedHints} | 判定为 ${newStatus}`;
 
   fetch('/api/update-point', {
     method: 'POST',
@@ -7422,7 +7428,7 @@ function renderQuizModal() {
     card.innerHTML = `
       <div class="quiz-top-header">
         <div style="display:flex;align-items:center;gap:10px;">
-          <img src="/assets/huyisi_victory.jpg" style="width:38px;height:38px;border-radius:50%;object-fit:cover;object-position:top;border:2px solid #fff;" />
+          <img src="/assets/study_victory.svg" style="width:38px;height:38px;border-radius:50%;object-fit:cover;object-position:top;border:2px solid #fff;" />
           <div style="font-size:16px;font-weight:800;display:flex;align-items:center;gap:6px;">${uiIcon('crown', 18)} <span>本组 ${q.results.length} 题闯关完成！</span></div>
         </div>
         <button class="quiz-close-btn" onclick="closeHuyisiQuizModal()">${uiIcon('cross', 15)} <span>完成</span></button>

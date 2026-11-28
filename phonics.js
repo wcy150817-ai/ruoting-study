@@ -1554,13 +1554,13 @@ function renderPhonicsView() {
         </div>
       </div>
 
-      <!-- 狐伊丝自然拼读领航横幅 -->
+      <!-- 自然拼读领航横幅 -->
       <div class="phonics-hero-banner">
         <div style="display:flex;align-items:center;gap:14px;flex:1;min-width:260px;">
-          <img src="/assets/huyisi_welcome.jpg" alt="狐伊丝" style="width:60px;height:60px;border-radius:18px;object-fit:cover;object-position:top;border:2.5px solid #ec4899;flex-shrink:0;" />
+          <img src="/assets/study_mascot.svg" alt="学习助手" style="width:60px;height:60px;border-radius:18px;object-fit:cover;object-position:top;border:2.5px solid #ec4899;flex-shrink:0;" />
           <div>
             <div style="font-size:18px;font-weight:900;color:#831843;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span>🦊 狐伊丝的自然拼读魔法课堂：告别死记硬背字母顺序！</span>
+              <span>🎓 自然拼读高效课堂：告别死记硬背字母顺序！</span>
               <span class="badge status-green">已点亮 ${masteredCount} / 48 颗音标宝石</span>
             </div>
             <div style="font-size:13.5px;color:#475569;margin-top:4px;line-height:1.55;">
@@ -1878,7 +1878,7 @@ function renderPhonicsWorkshopTab(ph) {
         <!-- 秒记口诀与课本例句 -->
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-top:14px;">
           <div style="background:#fdf2f8;border:1.5px solid #f9a8d4;border-radius:16px;padding:14px;color:#831843;font-size:14px;line-height:1.6;">
-            <strong>💡 狐伊丝自然拼读秒记大招：</strong><br/>
+            <strong>💡 自然拼读秒记大招：</strong><br/>
             ${escapeHtml(cur.secret)}
           </div>
           <div style="background:#eff6ff;border:1.5px solid #bfdbfe;border-radius:16px;padding:14px;color:#1e3a8a;font-size:14px;line-height:1.6;display:flex;justify-content:space-between;align-items:center;gap:10px;">

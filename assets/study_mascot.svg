@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6366f1"/>
+      <stop offset="55%" stop-color="#8b5cf6"/>
+      <stop offset="100%" stop-color="#ec4899"/>
+    </linearGradient>
+    <linearGradient id="star" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fef08a"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+  <rect width="120" height="120" rx="30" fill="url(#bg)"/>
+  <circle cx="96" cy="24" r="6" fill="#fde047" opacity="0.9"/>
+  <circle cx="24" cy="92" r="4" fill="#ffffff" opacity="0.7"/>
+  <!-- Graduation cap -->
+  <polygon points="60,26 100,44 60,62 20,44" fill="#ffffff"/>
+  <path d="M34,53 L34,74 C34,82 46,88 60,88 C74,88 86,82 86,74 L86,53 L60,65 Z" fill="#e0e7ff"/>
+  <line x1="94" y1="47" x2="94" y2="74" stroke="#fde047" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="94" cy="77" r="5" fill="#fde047"/>
+  <!-- Center star -->
+  <polygon points="60,68 63,74 70,75 65,79 66,86 60,82 54,86 55,79 50,75 57,74" fill="url(#star)"/>
+</svg>

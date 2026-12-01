@@ -663,8 +663,11 @@
 
     // 预习质检快测题目
     const letters = ['A', 'B', 'C', 'D'];
+    const isLockedLesson = Boolean(kp.isUnverified || (kp.status || '').includes('🔒待精校'));
     const quizHtml = qItems.length === 0
-      ? `<div class="pv-muted-tip">本课暂未配置互动验收题，请重点完成上方合书三连自检与遮答案例题自评。</div>`
+      ? (isLockedLesson
+          ? `<div class="pv-muted-tip" style="border-left:3px solid #d97706;padding:10px 12px;background:#fffbeb;border-radius:8px;color:#92400e;">🔒 <strong>本课属于高年级待精校预习章节</strong>：系统已严格清退所有低质模板假题，当前开放课本讲义与课堂「?」疑点记录；进入对应学期后将开放人工精编验收真题！</div>`
+          : `<div class="pv-muted-tip">本课暂未配置互动验收题，请重点完成上方合书三连自检与遮答案例题自评。</div>`)
       : qItems.map((item, idx) => {
           const userAns = rec.quiz.answers[idx];
           const answered = userAns !== undefined && userAns !== null;
@@ -1238,6 +1241,11 @@
 
     if (typeof renderMathInContainer === 'function') {
       renderMathInContainer(container);
+    }
+    const dayStrip = container.querySelector('.pv-schedule-day-pills');
+    const activeDayPill = dayStrip && dayStrip.querySelector('.pv-day-pill.active');
+    if (dayStrip && activeDayPill && dayStrip.scrollWidth > dayStrip.clientWidth) {
+      dayStrip.scrollLeft = Math.max(0, activeDayPill.offsetLeft - (dayStrip.clientWidth - activeDayPill.offsetWidth) / 2);
     }
   };
 

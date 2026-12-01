@@ -995,6 +995,7 @@ function getAllUnifiedQuestions() {
 
   if (window.QBANK_STATE.sourceFilter !== 'CUSTOM_ONLY' && typeof STATE !== 'undefined' && STATE.data && Array.isArray(STATE.data.knowledgePoints)) {
     STATE.data.knowledgePoints.forEach(kp => {
+      if (kp.isUnverified || (kp.status || '').includes('🔒待精校')) return;
       const tpl = getDefaultSubjectTemplate(kp.subject);
       (kp.quizItems || []).forEach((qi, idx) => {
         if (qi.isCustom && qi.customId && seenIds.has(qi.customId)) return;

@@ -4898,7 +4898,7 @@ function renderMacroView() {
             <button class="drill-quick-action-btn is-rose" style="grid-column:1 / -1;background:linear-gradient(135deg,#ec4899,#6366f1);color:#fff;border:none;padding:12px 18px;font-size:15px;font-weight:900;box-shadow:0 6px 16px rgba(99,102,241,0.28);" onclick="launchDaily25MinRoutine()">
               <span>🎯</span>
               <span class="dqa-text-full">今日 25 分钟放学闭环（①到期错题复盘 ${dueCount}题 ➔ ②初一上同步闯关 ➔ ③错因打卡）· 一键启动</span>
-              <span class="dqa-text-short">🎯 25分钟放学闭环 (${dueCount}待复盘)</span>
+              <span class="dqa-text-short">25分钟放学闭环 (${dueCount}待复盘)</span>
             </button>
             <button class="drill-quick-action-btn is-emerald" onclick="openSubjectPaperGenerator(STATE.homeSelectedSubject || '数学', '${curSem}')" title="按单元自由勾选组卷·支持A4打印与导出Word">
               <span>🖨️</span>

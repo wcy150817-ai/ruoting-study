@@ -70,6 +70,11 @@ function getActiveTabTitleInfo() {
       id: 'view-meso',
       title: `若婷全科知识点检索与筛选清单`,
       subtitle: `跨学期核心考点与秒杀口诀汇总`
+    },
+    preview: {
+      id: 'view-preview',
+      title: `若婷科学预习舱 · 一课一策课前预习与质量验收单`,
+      subtitle: `含本课专属预习步骤、真实避坑排雷、合书三连自检、典型例题与验收快测`
     }
   };
   return map[tabKey] || map.macro;
@@ -259,6 +264,10 @@ function printCurrentActivePage() {
   }
   if (tabKey === 'qbank') {
     printFilteredQBank(window.QBANK_STATE.printAnswerMode);
+    return;
+  }
+  if (tabKey === 'preview' && typeof pvPrintCurrentLessonSheet === 'function') {
+    pvPrintCurrentLessonSheet();
     return;
   }
   const info = getActiveTabTitleInfo();
@@ -1567,14 +1576,17 @@ function buildFormattedQBankPrintHtml(answerMode) {
         <div style="font-size:10.5pt; font-weight:600; color:#0f172a; margin-bottom:6px;">
           ${item.q} ${item.type !== 'SUBJECTIVE' ? '<span style="float:right;">（ &nbsp;&nbsp;&nbsp;&nbsp; ）</span>' : ''}
         </div>
-        ${item.type === 'CHOICE' && item.options && item.options.length > 0 ? `
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px 16px; font-size:10pt; margin-bottom:6px;">
+        ${item.type === 'CHOICE' && item.options && item.options.length > 0 ? (() => {
+          const maxL = Math.max(...item.options.map(o => String(o || '').replace(/\$|\*\*|\s/g, '').length));
+          const tpl = maxL <= 12 ? 'repeat(4, minmax(0, 1fr))' : maxL <= 24 ? 'repeat(2, minmax(0, 1fr))' : '1fr';
+          return `
+          <div style="display:grid; grid-template-columns:${tpl}; gap:4px 14px; font-size:10pt; margin-bottom:6px;">
             ${item.options.map((o, oIdx) => {
               const prefix = /^[A-D][.、．\s]/.test(o) ? '' : `${['A', 'B', 'C', 'D'][oIdx] || 'A'}. `;
               return `<div>${prefix}${o}</div>`;
             }).join('')}
-          </div>
-        ` : ''}
+          </div>`;
+        })() : ''}
         ${item.type === 'TF' ? `<div style="font-size:9.5pt; color:#475569;">选项：A. 正确 (√) &nbsp;&nbsp;&nbsp;&nbsp; B. 错误 (×)</div>` : ''}
         ${item.type === 'SUBJECTIVE' && answerMode !== 'inline' ? `<div style="height:64px; border-bottom:1px dashed #cbd5e1; margin-top:8px; color:#94a3b8; font-size:9pt;">解/答：</div>` : ''}
 

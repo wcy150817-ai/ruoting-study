@@ -163,6 +163,15 @@
       }
       return makeJsonResponse({ ok: true, lists });
     }
+    if (urlStr.startsWith('/api/preview-records')) {
+      const PV_KEY = 'RUOTING_PREVIEW_RECORDS_V1';
+      let records = readJsonStorage(PV_KEY, {});
+      if (method === 'POST' && bodyObj.records && typeof bodyObj.records === 'object') {
+        records = bodyObj.records;
+        writeJsonStorage(PV_KEY, records);
+      }
+      return makeJsonResponse({ ok: true, records });
+    }
     if (urlStr.startsWith('/api/tts-prewarm') || urlStr.startsWith('/api/tts')) {
       return makeJsonResponse({ ok: true });
     }
@@ -274,7 +283,8 @@ let STATE = {
   chartsDrillSem: null, // null(第1级：8学期总览) | 具体学期代码(第2级：该学期各科进度)
   chartsVisualMode: 'RING', // 'RING'(环形进度卡) | 'SKILL_TREE'(全科RPG技能树总览)
   soundEnabled: true,
-  bgmEnabled: true,
+  bgmEnabled: false,
+  bgmVolume: 0.30,
   bgmPlaying: false,
   scratchpad: {
     open: false,
@@ -2351,66 +2361,248 @@ const CANDY_BGM_TRACKS = [
   }
 ];
 
+// ============================================================================
+// 🎹 专注学习声景引擎：默认关闭 + 可调轻柔音量 + 月光轻钢琴 / 细雨白噪音 / 暖风棕噪音
+// ============================================================================
+const BGM_PREFS_KEY = 'RUOTING_BGM_PREFS_V2';
+
+const FOCUS_AUDIO_TRACKS = [
+  {
+    id: 'piano',
+    name: '🎹 轻柔月光钢琴',
+    desc: '慢速温暖钢琴分解和弦，轻柔不抢注意力',
+    kind: 'piano',
+    stepMs: 680,
+    steps: [
+      // Cadd9 (C3-G3-D4-E4-G4)
+      { b: 130.81, m: 523.25, c: 293.66 }, { m: 329.63 }, { m: 392.00 }, { m: 587.33 },
+      { b: 196.00, m: 523.25 }, { m: 392.00 }, { m: 329.63 }, { m: 293.66 },
+      // Am7 (A2-E3-G3-C4-E4)
+      { b: 110.00, m: 523.25, c: 329.63 }, { m: 392.00 }, { m: 440.00 }, { m: 659.25 },
+      { b: 164.81, m: 587.33 }, { m: 523.25 }, { m: 392.00 }, { m: 329.63 },
+      // Fmaj7 (F2-C3-E3-A3-C4)
+      { b: 87.31, m: 440.00, c: 261.63 }, { m: 329.63 }, { m: 392.00 }, { m: 523.25 },
+      { b: 130.81, m: 493.88 }, { m: 440.00 }, { m: 329.63 }, { m: 261.63 },
+      // G6 -> Gsus4 (G2-D3-E3-B3-D4)
+      { b: 98.00, m: 392.00, c: 293.66 }, { m: 329.63 }, { m: 493.88 }, { m: 587.33 },
+      { b: 146.83, m: 523.25 }, { m: 493.88 }, { m: 392.00 }, { m: 293.66 }
+    ]
+  },
+  {
+    id: 'rain',
+    name: '🌧️ 窗外细雨白噪音',
+    desc: '轻柔粉红滤波雨声，遮蔽外界杂音助专注',
+    kind: 'rain'
+  },
+  {
+    id: 'brown',
+    name: '🌊 图书馆暖风白噪音',
+    desc: '低频柔和棕噪音，温暖不刺耳，适合做题冥想',
+    kind: 'brown'
+  },
+  {
+    id: 'piano_rain',
+    name: '🌙 静谧雨夜轻钢琴',
+    desc: '轻柔慢速钢琴 + 极轻微细雨底噪融合',
+    kind: 'piano_rain',
+    stepMs: 760,
+    steps: [
+      { b: 130.81, m: 392.00, c: 261.63 }, { m: 329.63 }, { m: 523.25 }, { m: 493.88 },
+      { b: 110.00, m: 440.00, c: 261.63 }, { m: 329.63 }, { m: 392.00 }, { m: 329.63 },
+      { b: 87.31, m: 349.23, c: 220.00 }, { m: 261.63 }, { m: 440.00 }, { m: 392.00 },
+      { b: 98.00, m: 392.00, c: 246.94 }, { m: 293.66 }, { m: 329.63 }, { m: 293.66 }
+    ]
+  }
+];
+
 let _bgmTrackIndex = 0;
+let _bgmNoiseNodes = [];
+let _bgmPopoverOpen = false;
+
+(function loadBgmPrefs() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(BGM_PREFS_KEY) || 'null');
+    if (saved && typeof saved === 'object') {
+      STATE.bgmEnabled = Boolean(saved.enabled);
+      if (typeof saved.volume === 'number' && !Number.isNaN(saved.volume)) {
+        STATE.bgmVolume = Math.max(0, Math.min(1, saved.volume));
+      }
+      if (typeof saved.trackIdx === 'number' && saved.trackIdx >= 0 && saved.trackIdx < FOCUS_AUDIO_TRACKS.length) {
+        _bgmTrackIndex = saved.trackIdx;
+      }
+    } else {
+      STATE.bgmEnabled = false;
+      STATE.bgmVolume = 0.30;
+      _bgmTrackIndex = 0;
+    }
+  } catch (e) {
+    STATE.bgmEnabled = false;
+    STATE.bgmVolume = 0.30;
+  }
+})();
+
+function saveBgmPrefs() {
+  try {
+    localStorage.setItem(BGM_PREFS_KEY, JSON.stringify({
+      enabled: Boolean(STATE.bgmEnabled),
+      volume: Number(STATE.bgmVolume),
+      trackIdx: Number(_bgmTrackIndex)
+    }));
+  } catch (e) {}
+}
+
+function stopNoiseSources() {
+  _bgmNoiseNodes.forEach(node => {
+    try { if (typeof node.stop === 'function') node.stop(); } catch (e) {}
+    try { if (typeof node.disconnect === 'function') node.disconnect(); } catch (e) {}
+  });
+  _bgmNoiseNodes = [];
+}
+
+function createNoiseLoop(ctx, targetNode, mode) {
+  const sampleRate = ctx.sampleRate || 44100;
+  const durationSec = 4;
+  const length = sampleRate * durationSec;
+  const buffer = ctx.createBuffer(2, length, sampleRate);
+
+  for (let ch = 0; ch < 2; ch++) {
+    const out = buffer.getChannelData(ch);
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    let lastBrown = 0;
+    for (let i = 0; i < length; i++) {
+      const white = Math.random() * 2 - 1;
+      if (mode === 'brown') {
+        lastBrown = (lastBrown + 0.02 * white) / 1.02;
+        out[i] = lastBrown * 2.8;
+      } else {
+        // 粉红噪声（柔和细雨底色）
+        b0 = 0.99886 * b0 + white * 0.0555179;
+        b1 = 0.99332 * b1 + white * 0.0750759;
+        b2 = 0.96900 * b2 + white * 0.1538520;
+        b3 = 0.86650 * b3 + white * 0.3104856;
+        b4 = 0.55000 * b4 + white * 0.5329522;
+        b5 = -0.7616 * b5 - white * 0.0168980;
+        out[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.045;
+        b6 = white * 0.115926;
+      }
+    }
+    // 首尾 0.08s 交叉淡化，循环零咔哒声
+    const fadeSamples = Math.floor(sampleRate * 0.08);
+    for (let i = 0; i < fadeSamples; i++) {
+      const k = i / fadeSamples;
+      out[i] = out[i] * k + out[length - fadeSamples + i] * (1 - k);
+    }
+  }
+
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  src.loop = true;
+
+  const filter = ctx.createBiquadFilter();
+  if (mode === 'brown') {
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(360, ctx.currentTime);
+    filter.Q.setValueAtTime(0.6, ctx.currentTime);
+  } else {
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(mode === 'rain_soft' ? 950 : 1200, ctx.currentTime);
+    filter.Q.setValueAtTime(0.45, ctx.currentTime);
+  }
+
+  const gain = ctx.createGain();
+  const baseGain = mode === 'brown' ? 0.18 : (mode === 'rain_soft' ? 0.095 : 0.17);
+  gain.gain.setValueAtTime(0.001, ctx.currentTime);
+  gain.gain.linearRampToValueAtTime(baseGain, ctx.currentTime + 0.8);
+
+  // 轻微缓慢起伏 LFO，让细雨/暖风更有自然呼吸感
+  const lfo = ctx.createOscillator();
+  const lfoGain = ctx.createGain();
+  lfo.frequency.setValueAtTime(0.08, ctx.currentTime);
+  lfoGain.gain.setValueAtTime(baseGain * 0.18, ctx.currentTime);
+  lfo.connect(lfoGain);
+  lfoGain.connect(gain.gain);
+
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(targetNode);
+
+  src.start();
+  lfo.start();
+  _bgmNoiseNodes.push(src, lfo, filter, gain, lfoGain);
+}
+
+function updateMasterBgmGain(ctx) {
+  if (!_bgmMasterGain || !ctx) return;
+  const duck = (STATE.ttsPlaying || (window.speechSynthesis && window.speechSynthesis.speaking)) ? 0.16 : 1.0;
+  const target = STATE.bgmEnabled ? Math.max(0.0001, STATE.bgmVolume * duck) : 0.0001;
+  try {
+    _bgmMasterGain.gain.setTargetAtTime(target, ctx.currentTime, 0.08);
+  } catch (e) {}
+}
 
 function startCandyBgm() {
   if (!STATE.bgmEnabled) return;
   const ctx = ensureAudioContext();
   if (!ctx) return;
-  if (_bgmIntervalHandle) return;
+  stopCandyBgm(true);
 
   STATE.bgmPlaying = true;
   updateBgmButtonUi();
 
-  // 柔和歌剧院级低通滤波主总线，让合成器音色圆润温暖不刺耳
-  const masterFilter = ctx.createBiquadFilter();
-  masterFilter.type = 'lowpass';
-  masterFilter.frequency.setValueAtTime(3400, ctx.currentTime);
-  masterFilter.Q.setValueAtTime(0.7, ctx.currentTime);
-  masterFilter.connect(ctx.destination);
+  const masterGain = ctx.createGain();
+  const initVol = Math.max(0.0001, STATE.bgmVolume);
+  masterGain.gain.setValueAtTime(0.0001, ctx.currentTime);
+  masterGain.gain.linearRampToValueAtTime(initVol, ctx.currentTime + 0.35);
 
-  const playBgmNote = (freq, duration, vol, wave = 'sine', detune = 0, attack = 0.014) => {
+  const warmFilter = ctx.createBiquadFilter();
+  warmFilter.type = 'lowpass';
+  warmFilter.frequency.setValueAtTime(1950, ctx.currentTime);
+  warmFilter.Q.setValueAtTime(0.65, ctx.currentTime);
+
+  warmFilter.connect(masterGain);
+  masterGain.connect(ctx.destination);
+  _bgmMasterGain = masterGain;
+
+  const track = FOCUS_AUDIO_TRACKS[_bgmTrackIndex % FOCUS_AUDIO_TRACKS.length];
+
+  if (track.kind === 'rain') {
+    createNoiseLoop(ctx, masterGain, 'rain');
+  } else if (track.kind === 'brown') {
+    createNoiseLoop(ctx, masterGain, 'brown');
+  } else if (track.kind === 'piano_rain') {
+    createNoiseLoop(ctx, masterGain, 'rain_soft');
+  }
+
+  // 柔和立式钢琴音色（基频正弦 + 轻柔二倍泛音 + 自然长释音）
+  const playWarmPianoNote = (freq, duration, vol) => {
     if (!STATE.bgmEnabled || !ctx || ctx.state !== 'running' || !freq) return;
     const t = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = wave;
-    osc.frequency.setValueAtTime(freq, t);
-    if (detune) osc.detune.setValueAtTime(detune, t);
-    gain.gain.setValueAtTime(0.0004, t);
-    gain.gain.linearRampToValueAtTime(vol, t + attack);
-    gain.gain.exponentialRampToValueAtTime(0.0004, t + duration);
-    osc.connect(gain);
-    gain.connect(masterFilter);
-    osc.start(t);
-    osc.stop(t + duration + 0.02);
-  };
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const g = ctx.createGain();
 
-  const playCandyPerc = (kind, duckFactor) => {
-    if (!STATE.bgmEnabled || !ctx || ctx.state !== 'running' || !kind) return;
-    const t = ctx.currentTime;
-    if (kind === 'wood') {
-      // 轻巧糖果木鱼节拍 (Pitched Woodblock Tap)
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(760, t);
-      osc.frequency.exponentialRampToValueAtTime(310, t + 0.038);
-      g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(0.014 * duckFactor, t + 0.004);
-      g.gain.exponentialRampToValueAtTime(0.0004, t + 0.042);
-      osc.connect(g);
-      g.connect(masterFilter);
-      osc.start(t);
-      osc.stop(t + 0.048);
-    } else if (kind === 'shaker') {
-      // 轻柔星尘高音微点
-      playBgmNote(2637, 0.035, 0.0035 * duckFactor, 'triangle', 12, 0.004);
-    } else if (kind === 'bell') {
-      // 小节收尾水晶风铃泛音
-      playBgmNote(1567.98, 0.28, 0.011 * duckFactor, 'sine', 0, 0.01);
-      playBgmNote(2093.00, 0.34, 0.008 * duckFactor, 'sine', 5, 0.025);
-    }
+    osc1.type = 'sine';
+    osc2.type = 'triangle';
+    osc1.frequency.setValueAtTime(freq, t);
+    osc2.frequency.setValueAtTime(freq * 2, t);
+
+    const g2 = ctx.createGain();
+    g2.gain.setValueAtTime(0.14, t);
+
+    g.gain.setValueAtTime(0.0003, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.022);
+    g.gain.exponentialRampToValueAtTime(vol * 0.38, t + duration * 0.45);
+    g.gain.exponentialRampToValueAtTime(0.0003, t + duration);
+
+    osc1.connect(g);
+    osc2.connect(g2);
+    g2.connect(g);
+    g.connect(warmFilter);
+
+    osc1.start(t);
+    osc2.start(t);
+    osc1.stop(t + duration + 0.04);
+    osc2.stop(t + duration + 0.04);
   };
 
   const runTick = () => {
@@ -2418,109 +2610,143 @@ function startCandyBgm() {
       stopCandyBgm();
       return;
     }
-    const track = CANDY_BGM_TRACKS[_bgmTrackIndex % CANDY_BGM_TRACKS.length];
-    if (ctx && ctx.state === 'running') {
-      const duckFactor = (STATE.ttsPlaying || (window.speechSynthesis && window.speechSynthesis.speaking)) ? 0.14 : 1.0;
-      const step = track.steps[_bgmStepIndex % track.steps.length];
-      _bgmStepIndex++;
-
-      // 播完一整首后自动无缝轮播下一首曲目，彻底告别单曲循环单调感！
-      if (_bgmStepIndex >= track.steps.length) {
-        _bgmStepIndex = 0;
-        _bgmTrackIndex = (_bgmTrackIndex + 1) % CANDY_BGM_TRACKS.length;
-        updateBgmButtonUi();
-      }
-
-      if (step.m) {
-        if (track.leadStyle === 'waltz') {
-          playBgmNote(step.m, 0.30, 0.025 * duckFactor, 'sine', 0, 0.018);
-          playBgmNote(step.m * 2, 0.18, 0.007 * duckFactor, 'sine', 6, 0.012);
-          playBgmNote(step.m * 0.5, 0.24, 0.009 * duckFactor, 'triangle', -4, 0.02);
-        } else if (track.leadStyle === 'marimba') {
-          playBgmNote(step.m, 0.17, 0.028 * duckFactor, 'triangle', 0, 0.008);
-          playBgmNote(step.m * 2, 0.09, 0.009 * duckFactor, 'sine', 3, 0.006);
-        } else if (track.leadStyle === 'harp') {
-          playBgmNote(step.m, 0.36, 0.024 * duckFactor, 'sine', 0, 0.016);
-          playBgmNote(step.m * 1.5, 0.22, 0.006 * duckFactor, 'triangle', 4, 0.02);
-        } else {
-          playBgmNote(step.m, 0.23, 0.025 * duckFactor, 'sine', 0, 0.012);
-          playBgmNote(step.m * 2, 0.13, 0.0075 * duckFactor, 'triangle', 5, 0.01);
-        }
-      }
-      if (step.b) {
-        // 温暖双层拨弦低音 (Warm Pizzicato + Sub Sine)
-        playBgmNote(step.b, 0.19, 0.030 * duckFactor, 'triangle', 0, 0.01);
-        playBgmNote(step.b * 0.5, 0.16, 0.014 * duckFactor, 'sine', 0, 0.012);
-      }
-      if (step.c) {
-        // 竖琴/木琴中音和声内声部
-        playBgmNote(step.c, 0.18, 0.015 * duckFactor, 'sine', -3, 0.015);
-      }
-      if (step.h) {
-        // 星光高音竖琴泛音点缀
-        playBgmNote(step.h, 0.22, 0.009 * duckFactor, 'sine', 4, 0.012);
-      }
-      if (step.p) {
-        playCandyPerc(step.p, duckFactor);
-      }
+    updateMasterBgmGain(ctx);
+    const curTrack = FOCUS_AUDIO_TRACKS[_bgmTrackIndex % FOCUS_AUDIO_TRACKS.length];
+    if (ctx && ctx.state === 'running' && Array.isArray(curTrack.steps) && curTrack.steps.length) {
+      const step = curTrack.steps[_bgmStepIndex % curTrack.steps.length];
+      _bgmStepIndex = (_bgmStepIndex + 1) % curTrack.steps.length;
+      if (step.b) playWarmPianoNote(step.b, 2.2, 0.068);
+      if (step.c) playWarmPianoNote(step.c, 1.9, 0.045);
+      if (step.m) playWarmPianoNote(step.m, 1.65, 0.062);
     }
-    const nextTrack = CANDY_BGM_TRACKS[_bgmTrackIndex % CANDY_BGM_TRACKS.length];
-    _bgmIntervalHandle = setTimeout(runTick, nextTrack.stepMs || 210);
+    _bgmIntervalHandle = setTimeout(runTick, curTrack.stepMs || 500);
   };
 
-  _bgmIntervalHandle = setTimeout(runTick, 80);
+  _bgmIntervalHandle = setTimeout(runTick, 100);
 }
 
-function stopCandyBgm() {
+function stopCandyBgm(silentRestart = false) {
   if (_bgmIntervalHandle) {
     clearTimeout(_bgmIntervalHandle);
     _bgmIntervalHandle = null;
   }
+  stopNoiseSources();
+  if (_bgmMasterGain) {
+    try { _bgmMasterGain.disconnect(); } catch (e) {}
+    _bgmMasterGain = null;
+  }
   STATE.bgmPlaying = false;
-  updateBgmButtonUi();
+  if (!silentRestart) updateBgmButtonUi();
 }
+
+function renderBgmControlPopover() {
+  const pop = document.getElementById('bgmControlPopover');
+  if (!pop) return;
+  pop.classList.toggle('is-open', _bgmPopoverOpen);
+  if (!_bgmPopoverOpen) return;
+
+  const pct = Math.round(STATE.bgmVolume * 100);
+  pop.innerHTML = `
+    <div class="bgm-pop-head">
+      <strong>🎧 专注学习声景</strong>
+      <button type="button" class="bgm-pop-switch ${STATE.bgmEnabled ? 'is-on' : ''}" onclick="toggleCandyBgm()">
+        ${STATE.bgmEnabled ? '开启中 · 点击关闭' : '已关闭 · 点击开启'}
+      </button>
+    </div>
+    <div class="bgm-pop-vol">
+      <div class="bgm-pop-vol-row">
+        <span>🔊 轻柔音量</span>
+        <b id="bgmVolPctLabel">${pct}%</b>
+      </div>
+      <input type="range" min="0" max="100" step="2" value="${pct}" oninput="setBgmVolumePercent(this.value)" />
+      <div class="bgm-pop-vol-presets">
+        <button type="button" onclick="setBgmVolumePercent(15)">极轻 15%</button>
+        <button type="button" onclick="setBgmVolumePercent(30)">柔和 30%</button>
+        <button type="button" onclick="setBgmVolumePercent(55)">适中 55%</button>
+      </div>
+    </div>
+    <div class="bgm-pop-tracks">
+      ${FOCUS_AUDIO_TRACKS.map((t, idx) => `
+        <button type="button" class="bgm-track-item ${idx === _bgmTrackIndex ? 'active' : ''}" onclick="selectFocusBgmTrack(${idx})">
+          <div class="bgm-track-name">${t.name}</div>
+          <div class="bgm-track-desc">${t.desc}</div>
+        </button>
+      `).join('')}
+    </div>
+  `;
+}
+
+function toggleBgmControlPopover(ev) {
+  if (ev) ev.stopPropagation();
+  _bgmPopoverOpen = !_bgmPopoverOpen;
+  renderBgmControlPopover();
+}
+
+function setBgmVolumePercent(val) {
+  const num = Math.max(0, Math.min(100, Number(val) || 0));
+  STATE.bgmVolume = num / 100;
+  saveBgmPrefs();
+  const lbl = document.getElementById('bgmVolPctLabel');
+  if (lbl) lbl.textContent = `${num}%`;
+  const slider = document.querySelector('#bgmControlPopover input[type="range"]');
+  if (slider && Number(slider.value) !== num) slider.value = String(num);
+  if (STATE.bgmEnabled && _bgmMasterGain && _audioCtx) {
+    updateMasterBgmGain(_audioCtx);
+  }
+}
+
+function selectFocusBgmTrack(idx) {
+  _bgmTrackIndex = idx % FOCUS_AUDIO_TRACKS.length;
+  _bgmStepIndex = 0;
+  STATE.bgmEnabled = true;
+  saveBgmPrefs();
+  startCandyBgm();
+  updateBgmButtonUi();
+  renderBgmControlPopover();
+  const track = FOCUS_AUDIO_TRACKS[_bgmTrackIndex];
+  showToast(`🎧 已切换并开启：${track.name}（音量 ${Math.round(STATE.bgmVolume * 100)}%）`);
+}
+
+document.addEventListener('click', () => {
+  if (_bgmPopoverOpen) {
+    _bgmPopoverOpen = false;
+    renderBgmControlPopover();
+  }
+});
 
 function updateBgmButtonUi() {
   const btn = document.getElementById('bgmToggleBtn');
   const nextBtn = document.getElementById('bgmNextTrackBtn');
-  const track = CANDY_BGM_TRACKS[_bgmTrackIndex % CANDY_BGM_TRACKS.length];
+  const track = FOCUS_AUDIO_TRACKS[_bgmTrackIndex % FOCUS_AUDIO_TRACKS.length];
   if (btn) {
     btn.innerHTML = uiIcon(STATE.bgmEnabled ? 'music-on' : 'music-off', 18);
     btn.classList.toggle('is-bgm-active', Boolean(STATE.bgmEnabled && STATE.bgmPlaying));
     btn.classList.toggle('is-bgm-muted', !STATE.bgmEnabled);
     btn.title = STATE.bgmEnabled
-      ? `正在播放：${track.name}（点击暂停背景音乐）`
-      : '背景音乐已暂停（点击开启）';
+      ? `正在播放：${track.name}（音量 ${Math.round(STATE.bgmVolume * 100)}%，点击关闭）`
+      : '专注背景音已关闭（默认静音，点击开启轻钢琴/白噪音）';
   }
   if (nextBtn) {
-    nextBtn.style.opacity = STATE.bgmEnabled ? '1' : '0.5';
-    nextBtn.title = `当前曲目：${track.name}（点击切换下一首，共${CANDY_BGM_TRACKS.length}首轮播）`;
+    nextBtn.style.opacity = '1';
+    nextBtn.title = `调节音量（${Math.round(STATE.bgmVolume * 100)}%）或切换钢琴/白噪音`;
   }
+  if (_bgmPopoverOpen) renderBgmControlPopover();
 }
 
 function switchNextCandyBgmTrack() {
-  _bgmTrackIndex = (_bgmTrackIndex + 1) % CANDY_BGM_TRACKS.length;
-  _bgmStepIndex = 0;
-  const track = CANDY_BGM_TRACKS[_bgmTrackIndex];
-  if (!STATE.bgmEnabled) {
-    STATE.bgmEnabled = true;
-    startCandyBgm();
-  }
-  playCommercialSound('tab');
-  updateBgmButtonUi();
-  showToast(`🎵 已切换背景曲目：《${track.name}》（${_bgmTrackIndex + 1}/${CANDY_BGM_TRACKS.length}）`);
+  selectFocusBgmTrack((_bgmTrackIndex + 1) % FOCUS_AUDIO_TRACKS.length);
 }
 
 function toggleCandyBgm() {
   STATE.bgmEnabled = !STATE.bgmEnabled;
-  const track = CANDY_BGM_TRACKS[_bgmTrackIndex % CANDY_BGM_TRACKS.length];
+  saveBgmPrefs();
+  const track = FOCUS_AUDIO_TRACKS[_bgmTrackIndex % FOCUS_AUDIO_TRACKS.length];
   if (STATE.bgmEnabled) {
     startCandyBgm();
-    playCommercialSound('open');
-    showToast(`🎵 已开启背景音乐：《${track.name}》（4首曲目自动轮播）`);
+    showToast(`🎧 已开启：${track.name}（音量 ${Math.round(STATE.bgmVolume * 100)}%，点旁边滑块可调音量/换白噪音）`);
   } else {
     stopCandyBgm();
-    showToast('🎵 已暂停背景音乐');
+    showToast('🔇 已关闭背景声音');
   }
   updateBgmButtonUi();
 }
@@ -4904,6 +5130,7 @@ function renderMacroView() {
             </div>
           </div>
           <div class="zen-step-actions" onclick="event.stopPropagation()">
+            <button class="zen-btn-ghost" onclick="if(typeof openPreviewForLesson==='function') openPreviewForLesson('${k.id}')" title="进入本课科学预习舱（步骤Tips + 遮答案例题 + 预习质量验证）">📖 <span class="hide-on-xs">预习</span></button>
             <button class="zen-btn-ghost" onclick="openMicroDrawer('${k.id}')" title="查看讲义">${uiIcon('book', 16)} <span class="hide-on-xs">讲义</span></button>
             ${(k.isUnverified || (k.status || '').includes('🔒待精校') || qCount === 0)
               ? `<button class="zen-btn-ghost" style="opacity:0.65;cursor:not-allowed;" onclick="showToast('🔒 本课属于高年级待精校预习章节，当前仅开放讲义浏览，暂不开放刷题闯关')">🔒 <span>待精校</span></button>`
@@ -5406,7 +5633,8 @@ function openMicroDrawer(kpId) {
           <h2 style="font-size:18px;font-weight:800;display:flex;align-items:center;gap:6px;">${uiIcon('book', 18)} <span>${escapeHtml(kp.corePoint)}</span></h2>
         </div>
       </div>
-      <div style="display:flex;gap:8px;align-items:center;">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <button onclick="if(typeof openPreviewForLesson==='function') openPreviewForLesson('${kp.id}')" style="background:#10b981;color:#fff;border:none;padding:8px 13px;border-radius:10px;cursor:pointer;font-weight:800;display:inline-flex;align-items:center;gap:5px;">📖 <span>课前预习</span></button>
         ${(kp.isUnverified || (kp.status || '').includes('🔒待精校') || qCount === 0)
           ? `<span style="background:rgba(255,255,255,0.16);color:#e2e8f0;padding:8px 14px;border-radius:10px;font-weight:800;font-size:13px;">🔒 待精校预习课</span>`
           : `<button onclick="closeMicroDrawer();openSingleKpQuizModal('${kp.id}', 'quest')" style="background:#ff4d79;color:#fff;border:none;padding:8px 14px;border-radius:10px;cursor:pointer;font-weight:800;display:inline-flex;align-items:center;gap:5px;">${uiIcon('bolt', 15)} <span>刷本课(${qCount}题)</span></button>`}
@@ -6207,6 +6435,7 @@ function switchTab(tabName) {
   if (tabName === 'qbank' && typeof renderCustomQBankView === 'function') renderCustomQBankView();
   if (tabName === 'mastermap' && typeof renderMasterMapView === 'function') renderMasterMapView();
   if (tabName === 'unitcheck' && typeof renderUnitChecklistView === 'function') renderUnitChecklistView();
+  if (tabName === 'preview' && typeof renderPreviewCoachView === 'function') renderPreviewCoachView();
 
   // 为非组卷/题库的二级视图顶部自动注入通用导出与打印动作条
   if (['phonics', 'exam', 'charts', 'syllabus', 'meso'].includes(tabName) && typeof renderUniversalPageActionBar === 'function') {

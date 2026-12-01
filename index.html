@@ -25,6 +25,10 @@
           <svg class="ui-svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></svg>
           <span>闯关</span>
         </button>
+        <button class="nav-tab" data-tab="preview" onclick="switchTab('preview')" title="科学预习舱 · 分学科预习步骤Tips、遮答案例题自测、明日课堂问号本与预习质量量化验证">
+          <svg class="ui-svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>
+          <span>预习</span>
+        </button>
         <button class="nav-tab" data-tab="mastermap" onclick="switchTab('mastermap')" title="九科王牌提分宝典·高频必背底子+题型答题SOP+红字易错排雷·线上标记知识导图与A4打印">
           <svg class="ui-svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>
           <span>宝典导图</span>
@@ -62,12 +66,15 @@
           <svg class="search-prefix-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
           <input type="text" id="globalSearchInput" placeholder="搜考点/口诀" oninput="handleGlobalSearch(this.value)" />
         </div>
-        <button id="bgmToggleBtn" class="hud-icon-btn is-bgm-active" onclick="toggleCandyBgm()" title="切换欢快糖果背景音乐 (点击开启/暂停)" aria-label="背景音乐">
-          <svg class="ui-svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>
-        </button>
-        <button id="bgmNextTrackBtn" class="hud-icon-btn" onclick="switchNextCandyBgmTrack()" title="切换下一首糖果屋背景曲目（共4首轮播）" aria-label="切换下一首曲目">
-          <svg class="ui-svg-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"></polygon><line x1="19" y1="5" x2="19" y2="19"></line></svg>
-        </button>
+        <div class="bgm-control-anchor" id="bgmControlAnchor">
+          <button id="bgmToggleBtn" class="hud-icon-btn is-bgm-muted" onclick="toggleCandyBgm()" title="专注背景声景已关闭（点击开启轻钢琴/白噪音）" aria-label="专注背景音">
+            <svg class="ui-svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>
+          </button>
+          <button id="bgmNextTrackBtn" class="hud-icon-btn" onclick="toggleBgmControlPopover(event)" title="调节背景音量 & 切换钢琴/白噪音" aria-label="音量与曲目设置">
+            <svg class="ui-svg-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
+          </button>
+          <div id="bgmControlPopover" class="bgm-popover" onclick="event.stopPropagation()"></div>
+        </div>
         <button id="soundToggleBtn" class="hud-icon-btn" onclick="toggleSoundEffects()" title="切换糖果消除特效音" aria-label="切换音效">
           <svg class="ui-svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>
         </button>
@@ -104,6 +111,7 @@
     <section id="view-qbank" class="view-section"></section>
     <section id="view-mastermap" class="view-section"></section>
     <section id="view-unitcheck" class="view-section"></section>
+    <section id="view-preview" class="view-section"></section>
   </main>
 
   <!-- 一道题一道题弹出式快速检测舱 (One-by-One Rapid Quiz Modal) -->
@@ -180,5 +188,8 @@
   <script src="/master_compendium_ui.js"></script>
   <script src="/unit_checklists_data.js"></script>
   <script src="/unit_checklists_ui.js"></script>
+  <script src="/docx_exporter.js"></script>
+  <script src="/preview_tips_data.js"></script>
+  <script src="/preview_coach_ui.js"></script>
 </body>
 </html>

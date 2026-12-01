@@ -305,8 +305,12 @@
     const clean = String(text || '').trim();
     if (!clean) return;
     const isCn = isChineseContent(clean);
-    if (!isCn && typeof speakPhonicsText === 'function') {
-      speakPhonicsText(clean, label || clean);
+    if (!isCn && typeof speakPhonicsEnglish === 'function') {
+      speakPhonicsEnglish(clean, label || clean);
+      return;
+    }
+    if (!isCn && typeof window.speakEnglishViaDictOrBrowser === 'function') {
+      window.speakEnglishViaDictOrBrowser(clean, 'en-US', false);
       return;
     }
     if (typeof speakText === 'function') {
@@ -317,7 +321,12 @@
       try {
         window.speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(clean);
-        u.lang = isCn ? 'zh-CN' : 'en-US';
+        const targetLang = isCn ? 'zh-CN' : 'en-US';
+        u.lang = targetLang;
+        if (typeof window.pickBestSpeechVoice === 'function') {
+          const best = window.pickBestSpeechVoice(targetLang);
+          if (best) u.voice = best;
+        }
         u.rate = 0.92;
         window.speechSynthesis.speak(u);
       } catch (e) {}

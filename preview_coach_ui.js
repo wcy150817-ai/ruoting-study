@@ -648,7 +648,7 @@
                     <span class="pv-vocab-cn">${pvEsc(w.cn)}</span>
                   </div>
                   <div class="pv-vocab-ops">
-                    <button type="button" class="pv-icon-mini" title="朗读单词" onclick="if(typeof speakText==='function') speakText('${safeWord}', '英语单词')">🔊</button>
+                    <button type="button" class="pv-icon-mini" title="朗读单词" onclick="if(typeof speakPhonicsEnglish==='function') speakPhonicsEnglish('${safeWord}', '${safeWord}'); else if(typeof speakText==='function') speakText('${safeWord}', '英语单词')">🔊</button>
                     <button type="button" class="pv-vocab-toggle ${isKnown ? 'is-known' : ''}" onclick="pvToggleVocabKnown(${wi})">
                       ${isKnown ? '已划掉' : '熟词划掉'}
                     </button>

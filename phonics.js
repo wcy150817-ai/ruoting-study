@@ -90,12 +90,22 @@ function speakPhonicsEnglish(text, label = '', forceVoice = null, forceRate = nu
   }
 
   audio.onerror = () => {
+    const accent = voice.startsWith('en-GB') ? 'en-GB' : 'en-US';
+    if (typeof window.speakEnglishViaDictOrBrowser === 'function') {
+      window.speakEnglishViaDictOrBrowser(clean, accent, Boolean(ph.slowMode));
+      return;
+    }
     if ('speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(clean);
-        u.lang = hasChinese ? 'zh-CN' : (voice.startsWith('en-GB') ? 'en-GB' : 'en-US');
-        u.rate = ph.slowMode ? 0.78 : 0.98;
+        const targetLang = hasChinese ? 'zh-CN' : accent;
+        u.lang = targetLang;
+        if (typeof window.pickBestSpeechVoice === 'function') {
+          const best = window.pickBestSpeechVoice(targetLang);
+          if (best) u.voice = best;
+        }
+        u.rate = ph.slowMode ? 0.78 : 0.94;
         window.speechSynthesis.speak(u);
       } catch (e) {}
     }

@@ -3191,33 +3191,158 @@ function speakText(text, label = '当前内容') {
   playChunkAt(0);
 }
 
+// 严格拉黑 macOS/iOS/Windows 中沙哑/老迈/搞怪趣味语音（如 Albert、Grandpa、Fred、Whisper 等）
+const NOVELTY_BAD_VOICE_RE = /\b(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Eddy|Flo|Fred|Good News|Grandma|Grandpa|Jester|Junior|Organ|Ralph|Reed|Rocko|Sandy|Shelley|Superstar|Trinoids|Whisper|Wobble|Zarvox|Kathy|Bruce|Princess|Vicki|Bells|Hysterical|Deranged)\b/i;
+
+if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+  try {
+    window.speechSynthesis.getVoices();
+    window.speechSynthesis.onvoiceschanged = () => {
+      try { window.speechSynthesis.getVoices(); } catch (e) {}
+    };
+  } catch (e) {}
+}
+
+window.pickBestSpeechVoice = function (targetLang = 'en-US') {
+  if (!('speechSynthesis' in window)) return null;
+  const voices = (window.speechSynthesis.getVoices() || []).filter(v => v && v.name && !NOVELTY_BAD_VOICE_RE.test(v.name));
+  if (!voices.length) return null;
+
+  if (/^zh/i.test(targetLang)) {
+    return voices.find(v => /Xiaoxiao|Xiaoyi|Yunxi|Tingting|Ting-Ting|Google 普通话|Meijia|Sinji|Sin-ji/i.test(v.name) && /zh/i.test(v.lang))
+      || voices.find(v => /zh[-_]?CN/i.test(v.lang))
+      || voices.find(v => /zh/i.test(v.lang))
+      || null;
+  }
+
+  const wantGb = /^en[-_]?GB/i.test(targetLang);
+  if (wantGb) {
+    return voices.find(v => /Daniel|Serena|Martha|Kate|Arthur|Google UK English Female|Google UK English Male|Libby|Sonia|Stephanie/i.test(v.name) && /en[-_]?GB/i.test(v.lang))
+      || voices.find(v => /en[-_]?GB/i.test(v.lang) && !/Compact/i.test(v.name))
+      || voices.find(v => /en[-_]?GB/i.test(v.lang))
+      || voices.find(v => /Samantha|Ava|Allison|Karen|Moira|Tessa|Google US English|Aria|Jenny/i.test(v.name) && /^en/i.test(v.lang))
+      || voices.find(v => /^en[-_]?US/i.test(v.lang))
+      || voices.find(v => /^en/i.test(v.lang))
+      || null;
+  }
+
+  return voices.find(v => /Samantha|Ava|Allison|Nicky|Zoe|Google US English|Microsoft Aria|Microsoft Jenny|Microsoft Guy|Alex|Aaron|Siri/i.test(v.name) && /en[-_]?US/i.test(v.lang))
+    || voices.find(v => /Samantha|Daniel|Karen|Moira|Serena|Tessa|Google US English|Aria|Jenny/i.test(v.name) && /^en/i.test(v.lang))
+    || voices.find(v => /en[-_]?US/i.test(v.lang))
+    || voices.find(v => /^en/i.test(v.lang))
+    || null;
+};
+
+let _dictOnlineAudio = null;
+window.speakEnglishViaDictOrBrowser = function (cleanText, accent = 'en-US', slowMode = false, onDone = null) {
+  const txt = String(cleanText || '').trim();
+  if (!txt) {
+    if (typeof onDone === 'function') onDone();
+    return;
+  }
+  const hasChinese = /[\u4e00-\u9fa5]/.test(txt);
+  const targetLang = hasChinese ? 'zh-CN' : (accent === 'en-GB' ? 'en-GB' : 'en-US');
+
+  const speakByBrowser = () => {
+    if (!('speechSynthesis' in window)) {
+      if (typeof onDone === 'function') onDone();
+      return;
+    }
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(txt);
+      u.lang = targetLang;
+      const best = window.pickBestSpeechVoice(targetLang);
+      if (best) u.voice = best;
+      u.rate = slowMode ? 0.78 : (hasChinese ? 1.0 : 0.94);
+      u.pitch = 1.0;
+      u.onend = () => { if (typeof onDone === 'function') onDone(); };
+      u.onerror = () => { if (typeof onDone === 'function') onDone(); };
+      window.speechSynthesis.speak(u);
+    } catch (e) {
+      if (typeof onDone === 'function') onDone();
+    }
+  };
+
+  // 纯英文单词或短语（<=8词、<=80字符）：优先使用有道词典真人标准美音/英音，彻底告别机械合成音
+  const wordCount = txt.split(/\s+/).filter(Boolean).length;
+  if (!hasChinese && wordCount <= 8 && txt.length <= 80) {
+    try {
+      if (_dictOnlineAudio) {
+        try { _dictOnlineAudio.pause(); } catch (e) {}
+        _dictOnlineAudio = null;
+      }
+      const dictType = accent === 'en-GB' ? 1 : 2; // 1=英音, 2=美音
+      const dictUrl = `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(txt)}&type=${dictType}`;
+      const audio = new Audio(dictUrl);
+      audio.playbackRate = slowMode ? 0.80 : 1.0;
+      _dictOnlineAudio = audio;
+      let settled = false;
+      const fallbackTimer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          try { audio.pause(); } catch (e) {}
+          speakByBrowser();
+        }
+      }, 2800);
+      audio.onplaying = () => { clearTimeout(fallbackTimer); };
+      audio.onended = () => {
+        clearTimeout(fallbackTimer);
+        if (!settled) {
+          settled = true;
+          if (typeof onDone === 'function') onDone();
+        }
+      };
+      audio.onerror = () => {
+        clearTimeout(fallbackTimer);
+        if (!settled) {
+          settled = true;
+          speakByBrowser();
+        }
+      };
+      audio.play().catch(() => {
+        clearTimeout(fallbackTimer);
+        if (!settled) {
+          settled = true;
+          speakByBrowser();
+        }
+      });
+      return;
+    } catch (e) {}
+  }
+
+  speakByBrowser();
+};
+
 function fallbackBrowserSpeech(cleanText, sessionId) {
+  const done = () => {
+    if (sessionId === _activeTtsSessionId) {
+      STATE.ttsPlaying = false;
+      _activeTtsKey = '';
+    }
+  };
+  const hasChinese = /[\u4e00-\u9fa5]/.test(cleanText);
+  if (!hasChinese && /[a-zA-Z]/.test(cleanText)) {
+    window.speakEnglishViaDictOrBrowser(cleanText, 'en-US', false, done);
+    return;
+  }
   if (!('speechSynthesis' in window)) {
-    STATE.ttsPlaying = false;
-    _activeTtsKey = '';
+    done();
     return;
   }
   try {
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(cleanText);
     utter.lang = 'zh-CN';
-    const voices = window.speechSynthesis.getVoices() || [];
-    const preferred = voices.find(v => /Xiaoxiao|Xiaoyi|Yunxi|Tingting|Ting-Ting|Meijia|Sin-ji/i.test(v.name))
-      || voices.find(v => /zh[-_]?CN/i.test(v.lang) && !/Eddy|Flo|Grandpa|Grandma|Reed|Rocko|Sandy|Shelley/i.test(v.name))
-      || voices.find(v => /zh/i.test(v.lang));
+    const preferred = window.pickBestSpeechVoice('zh-CN');
     if (preferred) utter.voice = preferred;
     utter.rate = 1.0;
     utter.pitch = 1.02;
-    utter.onend = () => {
-      if (sessionId === _activeTtsSessionId) {
-        STATE.ttsPlaying = false;
-        _activeTtsKey = '';
-      }
-    };
+    utter.onend = done;
+    utter.onerror = done;
     window.speechSynthesis.speak(utter);
   } catch (e) {
-    STATE.ttsPlaying = false;
-    _activeTtsKey = '';
+    done();
   }
 }
 

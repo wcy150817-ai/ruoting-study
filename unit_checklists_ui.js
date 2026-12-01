@@ -673,6 +673,100 @@
     win.document.close();
   }
 
+  function exportActiveUnitChecklistDocx(exportMode = 'both') {
+    if (!window.SimpleDocx) {
+      if (typeof showToast === 'function') showToast('⚠️ DOCX 导出引擎未加载，请刷新页面后重试');
+      return;
+    }
+    const list = getActiveChecklist();
+    if (!list) return;
+
+    const allWords = list.words || [];
+    const allSents = list.sentences || [];
+    const words = exportMode === 'sentences' ? [] : allWords;
+    const sents = exportMode === 'words' ? [] : allSents;
+    const modeTitle = exportMode === 'words'
+      ? '核心单词专项默写纸'
+      : (exportMode === 'sentences' ? '重点句子专项默写卷' : '核心词句合订默写过关卷');
+    const todayStr = new Date().toLocaleDateString('zh-CN');
+
+    const {
+      STYLE, wRun, wPara, wTable, docHeader, secHead, blankLines,
+      answerPageBanner, createDocxBlob, downloadBlob
+    } = window.SimpleDocx;
+
+    const parts = [];
+    parts.push(...docHeader(
+      `${list.semester} ${list.subject} · ${list.unit} ${modeTitle}`,
+      list.sourceNote || `${list.unit} 同步词句默写抽查单（末页附家长核对标准答案）`,
+      `日期：${todayStr}     姓名：若婷     得分：________     家长签字：____________`
+    ));
+
+    const cnNums = ['一', '二'];
+    let secNo = 0;
+
+    // 1. 单词双栏默写表
+    if (words.length > 0) {
+      parts.push(secHead(cnNums[secNo++], '单元核心单词 / 术语默写', `共 ${words.length} 词，每词 5 分`));
+      const wRows = [];
+      for (let i = 0; i < words.length; i += 2) {
+        const w1 = words[i];
+        const w2 = words[i + 1];
+        const fmt = (w, idx) => w ? `${idx + 1}. ${w.cn}\n______________________` : '';
+        wRows.push([fmt(w1, i), fmt(w2, i + 1)]);
+      }
+      parts.push(wTable(wRows, [4819, 4819], { sz: STYLE.BODY_SZ, padY: 65, padX: 90 }));
+    }
+
+    // 2. 重点句子逐行默写区
+    if (sents.length > 0) {
+      parts.push(secHead(cnNums[secNo++], '核心重点句子默写', `共 ${sents.length} 句，每句 10 分 · 注意大小写与标点`));
+      sents.forEach((s, idx) => {
+        parts.push(wPara(`${idx + 1}. ${s.cn}`, { bold: true, sz: STYLE.STEM_SZ, color: STYLE.INK, before: 80, after: 25, keepNext: true }));
+        parts.push(...blankLines(1));
+      });
+    }
+
+    // 3. 独立分页参考答案与家长核对页
+    parts.push(...answerPageBanner(`${list.semester} · ${list.subject} · ${list.unit} 标准答案与易错批注`));
+    let ansNo = 0;
+
+    if (words.length > 0) {
+      parts.push(secHead(cnNums[ansNo++], '核心词汇标准答案与助记', `共 ${words.length} 词`));
+      const ansWRows = [['序号', '中文释义 / 题干', '标准拼写与音标', '拼写助记与防错点']];
+      words.forEach((w, idx) => {
+        ansWRows.push([
+          { text: String(idx + 1), align: 'center' },
+          w.cn || '',
+          { text: `${w.en || ''}${w.phonetic ? ` (${w.phonetic})` : ''}`, bold: true, color: STYLE.PRIMARY },
+          w.tip || ''
+        ]);
+      });
+      parts.push(wTable(ansWRows, [720, 2900, 2700, 3318], { headerRow: true, sz: 19, padY: 50, padX: 70 }));
+    }
+
+    if (sents.length > 0) {
+      parts.push(secHead(cnNums[ansNo++], '重点句子标准答案与批改要点', `共 ${sents.length} 句`));
+      const ansSRows = [['序号', '中文题目 / 挖空', '标准答案', '老师防坑批注']];
+      sents.forEach((s, idx) => {
+        ansSRows.push([
+          { text: String(idx + 1), align: 'center' },
+          s.cn || '',
+          { text: s.en || '', bold: true, color: STYLE.PRIMARY },
+          s.tip || ''
+        ]);
+      });
+      parts.push(wTable(ansSRows, [720, 2800, 3400, 2718], { headerRow: true, sz: 19, padY: 50, padX: 70 }));
+    }
+
+    const blob = createDocxBlob(parts.join('\n'));
+    const fileName = `${list.semester}_${list.subject}_${list.unit}_${modeTitle}.docx`;
+    downloadBlob(blob, fileName);
+    if (typeof showToast === 'function') {
+      showToast(`📄 已导出统一排版 Word (.docx)：${fileName}`);
+    }
+  }
+
   // --------------------------------------------------------------------------
   // ➕ 批量解析 & 导入新单元检查单
   // --------------------------------------------------------------------------
@@ -1172,6 +1266,7 @@
               <button class="duo-btn indigo" onclick="window.ucStartDrill('word', 'tiles', false)">🔤 字母积木拼词</button>
               <button class="zen-btn-ghost" style="border-color:#fda4af;color:#be123c;font-weight:800;" onclick="window.ucStartDrill('unpassed_word', 'type', true)">🔁 只测未过关词 (${stats.wTotal - stats.wPass})</button>
               <button class="zen-btn-ghost" onclick="window.ucPrintSheet('words')">🖨️ 打印纯单词纸</button>
+              <button class="zen-btn-ghost" style="border-color:#6366f1;color:#4338ca;font-weight:800;" onclick="window.ucExportDocx('words')">📄 导出单词 DOCX</button>
               <button class="zen-btn-ghost" onclick="window.ucOpenImport('${activeList.id}')">✏️ 追加单词</button>
             </div>
           </div>
@@ -1249,6 +1344,7 @@
               <button class="zen-btn-ghost" style="border-color:#fda4af;color:#be123c;font-weight:800;" onclick="window.ucStartDrill('unpassed_sentence', 'type', false)">🔁 只测未过关句 (${stats.sTotal - stats.sPass})</button>
               <button class="zen-btn-ghost" onclick="window.ucPrintSheet('sentences')">🖨️ 打印纯句子卷</button>
               <button class="zen-btn-ghost" onclick="window.ucPrintSheet('both')">🖨️ 词+句合订卷</button>
+              <button class="zen-btn-ghost" style="border-color:#6366f1;color:#4338ca;font-weight:800;" onclick="window.ucExportDocx('both')">📄 导出合订 DOCX</button>
               <button class="zen-btn-ghost" onclick="window.ucOpenImport('${activeList.id}')">✏️ 追加句子</button>
             </div>
           </div>
@@ -1413,6 +1509,7 @@
   window.ucNextDrill = nextUnitCheckDrillItem;
   window.ucRetryWrong = retryUnitCheckWrongItems;
   window.ucPrintSheet = printActiveUnitChecklist;
+  window.ucExportDocx = exportActiveUnitChecklistDocx;
   window.ucOpenImport = openUnitCheckImportModal;
   window.ucSaveImport = saveUnitCheckImportForm;
   window.ucExportBackup = exportUnitChecklistsBackup;

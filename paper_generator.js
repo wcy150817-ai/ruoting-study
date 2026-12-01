@@ -864,7 +864,7 @@ function renderSubjectPaperGeneratorHtml(curSubjName, curSem) {
             <span class="badge status-green">已选 ${paper.selectedUnitCount}/${paper.totalUnitCount} 个单元 · 共 ${paper.totalQuestions} 题 (${paper.totalScore}分)</span>
           </div>
           <div style="font-size:13.5px;color:#475569;margin-top:4px;">
-            勾选要考察的一个或多个单元 ➔ 选择题型配比 ➔ 一键 <strong>A4 打印 / 导出 PDF / 导出 Word(.doc) / 存入 Obsidian</strong>！
+            勾选要考察的一个或多个单元 ➔ 选择题型配比 ➔ 一键 <strong>A4 打印 / 导出 PDF / 导出 Word(.docx) / 存入 Obsidian</strong>！
           </div>
         </div>
 
@@ -967,7 +967,7 @@ function renderSubjectPaperGeneratorHtml(curSubjName, curSem) {
             🖨️ <span>A4打印 / 存PDF</span>
           </button>
           <button class="zen-btn-ghost" style="border-color:#3b82f6;color:#1d4ed8;font-weight:900;" onclick="exportPaperAsWord()">
-            📘 <span>导出 Word</span>
+            📄 <span>导出 DOCX</span>
           </button>
           <button class="zen-btn-ghost" style="border-color:#8b5cf6;color:#6d28d9;font-weight:900;" onclick="savePaperToObsidian()">
             💾 <span>存 Obsidian</span>
@@ -1099,65 +1099,200 @@ function printCurrentPaper() {
 }
 
 function exportPaperAsWord() {
-  const sheetEl = document.getElementById('a4PaperSheetDom');
+  if (!window.SimpleDocx) {
+    if (typeof showToast === 'function') showToast('⚠️ DOCX 导出引擎未加载，请刷新页面后重试');
+    return;
+  }
   const pg = ensurePaperGenState();
   const paper = pg.currentPaper || buildGeneratedPaper();
-  if (!sheetEl || !paper) return;
+  if (!paper) return;
 
-  const wordHtml = `<html xmlns:o="urn:schemas-microsoft-com:office:office"
-        xmlns:w="urn:schemas-microsoft-com:office:word"
-        xmlns="http://www.w3.org/TR/REC-html40">
-<head>
-  <meta charset="UTF-8" />
-  <title>${escapeHtml(paper.title)}</title>
-  <!--[if gte mso 9]>
-  <xml>
-    <w:WordDocument>
-      <w:View>Print</w:View>
-      <w:Zoom>100</w:Zoom>
-      <w:DoNotOptimizeForBrowser/>
-    </w:WordDocument>
-  </xml>
-  <![endif]-->
-  <style>
-    body {
-      font-family: "SimSun", "Songti SC", "Microsoft YaHei", serif;
-      font-size: 11.5pt;
-      line-height: 1.65;
-      color: #000000;
+  const {
+    STYLE, wRun, wPara, wTable, docHeader, secHead, renderQuestionBlock,
+    answerPageBanner, createDocxBlob, downloadBlob
+  } = window.SimpleDocx;
+
+  const parts = [];
+  const chScoreSum = paper.choices.reduce((s, x) => s + (x.score || 0), 0);
+  const tfScoreSum = paper.tfs.reduce((s, x) => s + (x.score || 0), 0);
+  const mainScoreSum = paper.mains.reduce((s, x) => s + (x.score || 0), 0);
+  const varScoreSum = paper.variants.reduce((s, x) => s + (x.score || 0), 0);
+  const totalScore = chScoreSum + tfScoreSum + mainScoreSum + varScoreSum;
+
+  // 1. 全站统一出版级页眉
+  parts.push(...docHeader(
+    paper.title || `${paper.semester}${paper.subject}单元过关检测卷（第${paper.version}套）`,
+    `考察范围：${paper.unitNamesShort || '同步单元'}   |   共 ${paper.totalQuestions} 题   |   满分 ${totalScore} 分`,
+    `日期：${paper.dateStr}     姓名：若婷     得分：______ / ${totalScore}     家长签字：____________`
+  ));
+
+  // 统一样式登分栏表格
+  const scoreCols = ['题号'];
+  const scoreRow = ['得分'];
+  const cnNums = ['一', '二', '三', '四'];
+  let tblSec = 0;
+  if (paper.choices.length) { scoreCols.push(`${cnNums[tblSec++]}、选择(${chScoreSum}分)`); scoreRow.push(''); }
+  if (paper.tfs.length) { scoreCols.push(`${cnNums[tblSec++]}、判断(${tfScoreSum}分)`); scoreRow.push(''); }
+  if (paper.mains.length) { scoreCols.push(`${cnNums[tblSec++]}、母题(${mainScoreSum}分)`); scoreRow.push(''); }
+  if (paper.variants.length) { scoreCols.push(`${cnNums[tblSec++]}、变式(${varScoreSum}分)`); scoreRow.push(''); }
+  scoreCols.push(`总分(${totalScore}分)`);
+  scoreRow.push('');
+  const colW = Math.floor(STYLE.CONTENT_W / scoreCols.length);
+  const scoreWidths = scoreCols.map((_, i) => i === scoreCols.length - 1 ? STYLE.CONTENT_W - colW * (scoreCols.length - 1) : colW);
+  parts.push(wTable(
+    [scoreCols.map(t => ({ text: t, align: 'center' })), scoreRow.map(t => ({ text: t, align: 'center' }))],
+    scoreWidths,
+    { headerRow: true, sz: 18, padY: 45, padX: 50 }
+  ));
+
+  let globalQ = 0;
+  let secIdx = 0;
+  const isInline = pg.answerMode === 'INLINE';
+  const answerRecords = [];
+
+  // 一、单项选择题
+  if (paper.choices.length > 0) {
+    parts.push(secHead(cnNums[secIdx++], '单项选择题', `共 ${paper.choices.length} 小题，共 ${chScoreSum} 分`));
+    paper.choices.forEach(item => {
+      globalQ++;
+      parts.push(...renderQuestionBlock(globalQ, {
+        type: 'CHOICE',
+        prompt: item.prompt,
+        options: item.options,
+        score: item.score
+      }, {
+        inlineAnswer: isInline,
+        answerText: item.correctLetter,
+        explanation: item.explanation || ''
+      }));
+      answerRecords.push({
+        num: globalQ,
+        kind: 'CHOICE',
+        corePoint: item.corePoint || '',
+        answer: item.correctLetter,
+        explanation: item.explanation || ''
+      });
+    });
+  }
+
+  // 二、核心概念判断辨析题
+  if (paper.tfs.length > 0) {
+    parts.push(secHead(cnNums[secIdx++], '核心概念判断辨析题', `共 ${paper.tfs.length} 小题，共 ${tfScoreSum} 分`));
+    paper.tfs.forEach(item => {
+      globalQ++;
+      const ansText = item.tfCorrect ? '√ 正确' : '× 有误';
+      parts.push(...renderQuestionBlock(globalQ, {
+        type: 'TF',
+        prompt: item.prompt,
+        score: item.score
+      }, {
+        inlineAnswer: isInline,
+        answerText: ansText,
+        explanation: item.explanation || ''
+      }));
+      answerRecords.push({
+        num: globalQ,
+        kind: 'TF',
+        corePoint: item.corePoint || '',
+        answer: ansText,
+        explanation: item.explanation || ''
+      });
+    });
+  }
+
+  // 三、核心母题与综合解答题
+  if (paper.mains.length > 0) {
+    parts.push(secHead(cnNums[secIdx++], '核心母题与综合解答题', `共 ${paper.mains.length} 小题，共 ${mainScoreSum} 分 · 请写出规范过程`));
+    paper.mains.forEach(item => {
+      globalQ++;
+      parts.push(...renderQuestionBlock(globalQ, {
+        type: 'SUBJECTIVE',
+        prompt: item.prompt,
+        score: item.score
+      }, {
+        metaLine: `来源考点：${item.chapter || ''} · ${item.corePoint || ''}`,
+        blankLineCount: 4,
+        inlineAnswer: isInline,
+        answerText: item.answerText || '',
+        solutionSteps: item.mnemonic || '',
+        explanation: item.errorReason || ''
+      }));
+      answerRecords.push({
+        num: globalQ,
+        kind: 'MAIN',
+        corePoint: item.corePoint || '',
+        answer: item.answerText || '',
+        mnemonic: item.mnemonic || '',
+        explanation: item.errorReason || ''
+      });
+    });
+  }
+
+  // 四、同源变式与拔高压轴题
+  if (paper.variants.length > 0) {
+    parts.push(secHead(cnNums[secIdx++], '同源变式与拔高压轴题', `共 ${paper.variants.length} 小题，共 ${varScoreSum} 分`));
+    paper.variants.forEach(item => {
+      globalQ++;
+      parts.push(...renderQuestionBlock(globalQ, {
+        type: 'SUBJECTIVE',
+        prompt: item.prompt,
+        score: item.score
+      }, {
+        metaLine: `同源变式拔高 · ${item.corePoint || ''}`,
+        blankLineCount: 5,
+        inlineAnswer: isInline,
+        answerText: item.answerText || '',
+        solutionSteps: item.mnemonic || ''
+      }));
+      answerRecords.push({
+        num: globalQ,
+        kind: 'VARIANT',
+        corePoint: item.corePoint || '',
+        answer: item.answerText || '',
+        mnemonic: item.mnemonic || ''
+      });
+    });
+  }
+
+  // 独立分页参考答案与家长核对页（当非 INLINE 且非纯空白模式，或默认卷末附答案时）
+  if (pg.answerMode !== 'INLINE' && pg.answerMode !== 'NONE' && answerRecords.length > 0) {
+    parts.push(...answerPageBanner(`${paper.semester} · ${paper.subject} · 第${paper.version}套单元检测卷`));
+    const objAns = answerRecords.filter(a => a.kind === 'CHOICE' || a.kind === 'TF');
+    const subAns = answerRecords.filter(a => a.kind === 'MAIN' || a.kind === 'VARIANT');
+    let aSec = 0;
+
+    if (objAns.length > 0) {
+      parts.push(secHead(cnNums[aSec++], '客观题参考答案与精析'));
+      objAns.forEach(a => {
+        parts.push(wPara([
+          wRun(`第 ${a.num} 题  【${a.answer}】 `, { bold: true, sz: STYLE.BODY_SZ, color: STYLE.PRIMARY }),
+          a.explanation ? wRun(a.explanation, { sz: STYLE.BODY_SZ, color: STYLE.TEXT }) : wRun(a.corePoint, { sz: 19, color: STYLE.MUTED })
+        ], { before: 30, after: 50 }));
+      });
     }
-    .a4-paper-header { text-align: center; border-bottom: 2px double #000; padding-bottom: 10pt; margin-bottom: 14pt; }
-    .a4-paper-seal-line { font-size: 9pt; color: #555; margin-bottom: 6pt; }
-    .a4-paper-main-title { font-size: 18pt; font-weight: bold; margin: 4pt 0; }
-    .a4-paper-sub-title { font-size: 10.5pt; color: #333; margin-bottom: 8pt; }
-    .a4-student-info-bar span { margin: 0 8pt; font-weight: bold; }
-    .a4-score-table { width: 100%; border-collapse: collapse; margin-top: 8pt; }
-    .a4-score-table th, .a4-score-table td { border: 1px solid #000; padding: 4pt 6pt; text-align: center; font-size: 10pt; }
-    .a4-section-heading { font-size: 12.5pt; font-weight: bold; background: #f1f5f9; padding: 5pt 8pt; margin: 14pt 0 8pt; border-left: 4px solid #000; }
-    .a4-question-item { margin-bottom: 12pt; }
-    .a4-question-stem { font-weight: bold; margin-bottom: 4pt; }
-    .a4-options-grid { margin-left: 16pt; }
-    .a4-work-space { border: 1px dashed #888; height: 85pt; margin: 6pt 0 10pt 14pt; padding: 6pt; }
-    .a4-answer-key-page { page-break-before: always; margin-top: 24pt; border-top: 2px dashed #444; padding-top: 14pt; }
-  </style>
-</head>
-<body>
-  ${sheetEl.innerHTML}
-</body>
-</html>`;
+    if (subAns.length > 0) {
+      parts.push(secHead(cnNums[aSec++], '解答题与同源变式参考详解'));
+      subAns.forEach(a => {
+        parts.push(wPara(`第 ${a.num} 题  ${a.corePoint}`, { bold: true, sz: STYLE.STEM_SZ, color: STYLE.PRIMARY, before: 70, after: 25, keepNext: true }));
+        if (a.mnemonic) {
+          parts.push(wPara([wRun('【秒杀口诀】 ', { bold: true, sz: 19, color: '9F1239' }), wRun(a.mnemonic, { sz: 19, color: '881337' })], { indentLeft: 240, before: 15, after: 25 }));
+        }
+        parts.push(wPara(a.answer || '核对课本标准步骤。', { indentLeft: 240, sz: STYLE.BODY_SZ, color: STYLE.TEXT, before: 15, after: 45 }));
+        if (a.explanation) {
+          parts.push(wPara([wRun('【易错防坑】 ', { bold: true, sz: 19, color: '92400E' }), wRun(a.explanation, { sz: 19, color: '78350F' })], { indentLeft: 240, before: 10, after: 55 }));
+        }
+      });
+    }
+  }
 
-  const blob = new Blob(['\ufeff', wordHtml], { type: 'application/msword;charset=utf-8' });
-  const fileName = `${paper.semester}_${paper.subject}_单元检测卷_第${paper.version}套_${paper.dateStr}.doc`;
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+  const blob = createDocxBlob(parts.join('\n'));
+  const fileName = `${paper.semester}_${paper.subject}_单元检测卷_第${paper.version}套_${paper.dateStr}.docx`;
+  downloadBlob(blob, fileName);
   if (typeof showToast === 'function') {
-    showToast(`📘 已导出 Word 试卷：${fileName}`);
+    showToast(`📄 已导出统一排版 Word (.docx) 试卷：${fileName}`);
   }
 }
+window.exportPaperAsWordDoc = exportPaperAsWord;
 
 function buildPaperMarkdownText(paper) {
   const lines = [];

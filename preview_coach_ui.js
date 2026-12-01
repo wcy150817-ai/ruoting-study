@@ -2705,7 +2705,7 @@
     if (w) { w.document.open(); w.document.write(html); w.document.close(); }
   };
 
-  // ---------------- 原生 Word (.docx) 导出（Word / WPS / Apple Pages 零警告打开，自由改字号） ----------------
+  // ---------------- 原生 Word (.docx) 导出（调用全站统一 SimpleDocx 出版级排版引擎） ----------------
   window.pvExportCurrentLessonDocx = function () {
     if (!window.SimpleDocx) {
       if (typeof showToast === 'function') showToast('⚠️ DOCX 导出引擎未加载，请刷新页面后重试');
@@ -2725,52 +2725,39 @@
     const letters = ['A', 'B', 'C', 'D'];
     const todayStr = new Date().toLocaleDateString('zh-CN');
     const cleanListen = cleanPrintColon(String(guide.listenFocus || '').replace(/^明天课堂最值钱的\s*5\s*分钟[：:]\s*/, ''));
-    const { wRun, wPara, wTable, cleanMathForWord, createDocxBlob, downloadBlob } = window.SimpleDocx;
+    const {
+      STYLE, wRun, wPara, wTable, docHeader, secHead, calloutBox, blankLines,
+      renderQuestionBlock, answerPageBanner, createDocxBlob, downloadBlob
+    } = window.SimpleDocx;
 
     const cnNums = ['一', '二', '三', '四', '五', '六'];
     let docSecIdx = 0;
     const nextDocNum = () => cnNums[docSecIdx++] || String(docSecIdx);
-
     const parts = [];
-    const secHead = (num, title, note) => wPara([
-      wRun(`${num}、${title}`, { bold: true, sz: 24, color: '1E3A8A' }),
-      note ? wRun(`   （${note}）`, { sz: 18, color: '64748B' }) : ''
-    ], {
-      before: 180, after: 90, keepNext: true,
-      shading: 'EFF6FF', borderLeft: '1E3A8A', borderLeftSz: 24
-    });
 
-    // 页眉标题与元信息
-    parts.push(wPara(guide.tier === 'locked' ? '同步宝典讲义与课堂「?」追踪单（待精校）' : '一课一策 · 课前预习与质量验收追踪单', {
-      align: 'center', bold: true, sz: 32, color: '0F172A', before: 0, after: 80
-    }));
-    parts.push(wPara([
-      wRun(`${kp.semester} · ${kp.subject} · ${kp.chapter || ''} · `, { sz: 19, color: '475569' }),
-      wRun(kp.corePoint || kp.id, { bold: true, sz: 20, color: '0F172A' })
-    ], { align: 'center', before: 0, after: 40 }));
-    parts.push(wPara(
-      `日期：${todayStr}     状态：${ev.notApplicable ? '待精校讲义' : (ev.hasStarted ? `${ev.grade}（${ev.total}分）` : '预习打卡中')}     家长签字：____________`,
-      { align: 'center', sz: 18, color: '475569', before: 0, after: 140, borderBottom: '0F172A', borderBottomSz: 12 }
+    // 统一出版级页眉
+    parts.push(...docHeader(
+      guide.tier === 'locked' ? '同步宝典讲义与课堂「?」追踪单（待精校）' : '一课一策 · 课前预习与质量验收追踪单',
+      [
+        wRun(`${kp.semester} · ${kp.subject} · ${kp.chapter || ''} · `, { sz: 19, color: '475569' }),
+        wRun(kp.corePoint || kp.id, { bold: true, sz: STYLE.BODY_SZ, color: STYLE.INK })
+      ],
+      `日期：${todayStr}     状态：${ev.notApplicable ? '待精校讲义' : (ev.hasStarted ? `${ev.grade}（${ev.total}分）` : '预习打卡中')}     姓名：若婷     家长签字：____________`
     ));
 
     // 1. 预习靶心与动手步骤（仅限有真实手写步骤的精编课）
     if (guide.steps.length) {
       parts.push(secHead(nextDocNum(), '本课专属预习靶心与动手步骤', PV_STATE.mode === 'deep' ? '周末/假期深度预习' : '平日 15 分钟微预习'));
-      if (guide.target) {
-        parts.push(wPara([
-          wRun('【预习靶心】 ', { bold: true, sz: 21, color: '3730A3' }),
-          wRun(cleanPrintColon(guide.target), { bold: true, sz: 21, color: '1E1B4B' })
-        ], { shading: 'F5F3FF', borderLeft: '4F46E5', borderLeftSz: 18, before: 40, after: 100 }));
-      }
+      if (guide.target) parts.push(calloutBox('预习靶心', guide.target, 'indigo'));
       guide.steps.forEach((s, idx) => {
         const box = rec.checkedSteps[s.id] ? '■' : '□';
         parts.push(wPara([
-          wRun(`${box}  `, { bold: true, sz: 22, color: '1E3A8A' }),
-          wRun(`[${s.tag}] `, { bold: true, sz: 20, color: '3730A3' }),
-          wRun(`第 ${idx + 1} 步  ${cleanPrintColon(s.title)}`, { bold: true, sz: 21, color: '0F172A' })
+          wRun(`${box}  `, { bold: true, sz: 22, color: STYLE.PRIMARY }),
+          wRun(`[${s.tag}] `, { bold: true, sz: STYLE.BODY_SZ, color: '3730A3' }),
+          wRun(`第 ${idx + 1} 步  ${cleanPrintColon(s.title)}`, { bold: true, sz: STYLE.STEM_SZ, color: STYLE.INK })
         ], { indentLeft: 320, hanging: 320, before: 60, after: 20, keepNext: true }));
         parts.push(wPara(cleanPrintColon(s.how), {
-          indentLeft: 320, sz: 20, color: '334155', before: 0, after: 80
+          indentLeft: 320, sz: STYLE.BODY_SZ, color: '334155', before: 0, after: 80
         }));
       });
     }
@@ -2780,35 +2767,30 @@
       parts.push(secHead(nextDocNum(), `本课核心重点${guide.traps.length ? '、真实避坑' : ''}${cleanListen ? '与明日听讲重点' : ''}`));
       if (kp.understanding) {
         parts.push(wPara([
-          wRun('【核心脉络】 ', { bold: true, sz: 20, color: '1E3A8A' }),
-          wRun(cleanPrintColon(kp.understanding), { sz: 20, color: '1E293B' })
+          wRun('【核心脉络】 ', { bold: true, sz: STYLE.BODY_SZ, color: STYLE.PRIMARY }),
+          wRun(cleanPrintColon(kp.understanding), { sz: STYLE.BODY_SZ, color: STYLE.TEXT })
         ], { before: 40, after: 70 }));
       }
       focusPts.forEach((p, i) => {
         const box = rec.checkedPoints[i] ? '■' : '□';
         parts.push(wPara([
-          wRun(`${box}  `, { bold: true, sz: 21, color: '1E3A8A' }),
-          wRun(cleanPrintColon(p), { sz: 20, color: '1E293B' })
+          wRun(`${box}  `, { bold: true, sz: 21, color: STYLE.PRIMARY }),
+          wRun(cleanPrintColon(p), { sz: STYLE.BODY_SZ, color: STYLE.TEXT })
         ], { indentLeft: 300, hanging: 300, before: 20, after: 50 }));
       });
       if (guide.traps.length) {
-        parts.push(wPara('【避坑排雷】 预习时先识破以下高频易错点', {
-          bold: true, sz: 20, color: '9F1239', shading: 'FFF1F2', borderLeft: 'E11D48', borderLeftSz: 18, before: 80, after: 40, keepNext: true
-        }));
+        parts.push(calloutBox('避坑排雷', '预习时先识破以下高频易错点', 'red'));
         guide.traps.forEach((t, ti) => {
           const s = cleanPrintColon(t);
           const m = s.match(/^([^：:]{2,18})[：:]\s*(.+)$/);
           const runs = m
-            ? [wRun(`${ti + 1}. `, { bold: true, sz: 20, color: '9F1239' }), wRun(m[1], { bold: true, sz: 20, color: '881337' }), wRun(` — ${m[2]}`, { sz: 20, color: '881337' })]
-            : [wRun(`${ti + 1}. ${s}`, { sz: 20, color: '881337' })];
+            ? [wRun(`${ti + 1}. `, { bold: true, sz: STYLE.BODY_SZ, color: '9F1239' }), wRun(m[1], { bold: true, sz: STYLE.BODY_SZ, color: '881337' }), wRun(` — ${m[2]}`, { sz: STYLE.BODY_SZ, color: '881337' })]
+            : [wRun(`${ti + 1}. ${s}`, { sz: STYLE.BODY_SZ, color: '881337' })];
           parts.push(wPara(runs, { indentLeft: 300, hanging: 260, shading: 'FFF8F8', before: 20, after: 40 }));
         });
       }
       if (cleanListen) {
-        parts.push(wPara([
-          wRun('【听讲雷达】 明日课堂最值钱的 5 分钟 — ', { bold: true, sz: 20, color: '065F46' }),
-          wRun(cleanListen, { sz: 20, color: '065F46' })
-        ], { shading: 'ECFDF5', borderLeft: '10B981', borderLeftSz: 18, before: 70, after: 80 }));
+        parts.push(calloutBox('听讲雷达 · 明日课堂最值钱的 5 分钟', cleanListen, 'green'));
       }
     }
 
@@ -2817,14 +2799,14 @@
       parts.push(secHead(nextDocNum(), '本课同步教材宝典讲义', '摘自同步宝典原文，【】内为高频采分关键词'));
       compCards.forEach(c => {
         parts.push(wPara([
-          wRun(`[${c.pillarLabel}] `, { bold: true, sz: 20, color: '1E3A8A' }),
-          wRun(c.title, { bold: true, sz: 20, color: '0F172A' })
+          wRun(`[${c.pillarLabel}] `, { bold: true, sz: STYLE.BODY_SZ, color: STYLE.PRIMARY }),
+          wRun(c.title, { bold: true, sz: STYLE.BODY_SZ, color: STYLE.INK })
         ], { before: 70, after: 25, keepNext: true }));
-        parts.push(wPara(cleanCompendiumTextForPlain(c.text), { indentLeft: 240, sz: 19, color: '1E293B', before: 0, after: 60 }));
+        parts.push(wPara(cleanCompendiumTextForPlain(c.text), { indentLeft: 240, sz: 19, color: STYLE.TEXT, before: 0, after: 60 }));
       });
     } else if (guide.tier === 'locked') {
       parts.push(secHead(nextDocNum(), '待精校课程说明'));
-      parts.push(wPara('本课属于高年级待精校目录课，系统未编造任何虚假步骤与模板题；请对照学校纸质教材阅读，并在下方记录课堂「?」疑点。', { sz: 20, color: '475569', before: 40, after: 80 }));
+      parts.push(calloutBox('诚实说明', '本课属于高年级待精校目录课，系统未编造任何虚假步骤与模板题；请对照学校纸质教材阅读，并在下方记录课堂「?」疑点。', 'amber'));
     }
 
     // 英语专属：双栏单元生词表
@@ -2840,93 +2822,66 @@
       parts.push(wTable(vRows, [4819, 4819], { sz: 19, padY: 45, padX: 80 }));
     }
 
-    // 合书 30 秒口头三连自检（仅限存在真实自检问时导出）
+    // 合书 30 秒口头三连自检
     if (guide.selfChecks.length) {
       parts.push(secHead(nextDocNum(), '合书 30 秒口头三连自检', '合上课本口答 · 标准答案见末页'));
       const scRows = guide.selfChecks.map((sc, i) => [
         { text: `${i + 1}. ${cleanPrintColon(sc.q)}`, bold: false },
         { text: `${rec.selfCheckState[i] === 'pass' ? '■' : '□'} 已答出   ${rec.selfCheckState[i] === 'miss' ? '■' : '□'} 待巩固`, align: 'center', color: '475569' }
       ]);
-      parts.push(wTable(scRows, [7138, 2500], { sz: 20, padY: 55, padX: 80 }));
+      parts.push(wTable(scRows, [7138, 2500], { sz: STYLE.BODY_SZ, padY: 55, padX: 80 }));
     }
 
     // 典型例题演算区与明日课堂「?」疑点
     parts.push(secHead(nextDocNum(), realExample ? '本课典型例题演算区与明日课堂「?」疑点' : '明日课堂「?」疑点追踪区', realExample ? '先遮答案算完，卡壳处记入疑点' : '预习看不懂的问题记在下方'));
     if (realExample) {
       parts.push(wPara([
-        wRun('【典型例题】 ', { bold: true, sz: 20, color: '1E3A8A' }),
-        wRun(kp.questionMain, { sz: 20, color: '0F172A' })
+        wRun('【典型例题】 ', { bold: true, sz: STYLE.BODY_SZ, color: STYLE.PRIMARY }),
+        wRun(kp.questionMain, { sz: STYLE.BODY_SZ, color: STYLE.INK })
       ], { before: 40, after: 80 }));
       if (rec.draftNote) {
         parts.push(wPara([wRun('【我的草稿】 ', { bold: true, sz: 19, color: '475569' }), wRun(rec.draftNote, { sz: 19 })], { before: 20, after: 80 }));
       } else {
-        for (let ln = 0; ln < 3; ln++) {
-          parts.push(wPara(' ', { borderBottom: '94A3B8', borderBottomVal: 'dashed', borderBottomSz: 4, before: 120, after: 40 }));
-        }
+        parts.push(...blankLines(3));
       }
     }
-    parts.push(wPara('【课堂疑点】 带进明天课堂的「?」卡壳点（听懂后打勾）：', { bold: true, sz: 20, color: '9F1239', before: 100, after: 40 }));
+    parts.push(wPara('【课堂疑点】 带进明天课堂的「?」卡壳点（听懂后打勾）：', { bold: true, sz: STYLE.BODY_SZ, color: '9F1239', before: 100, after: 40 }));
     if (rec.doubts.length) {
       rec.doubts.forEach(d => {
-        parts.push(wPara(`${d.resolved ? '■' : '□'}  ${d.text}`, { indentLeft: 300, hanging: 300, sz: 20, before: 20, after: 40 }));
+        parts.push(wPara(`${d.resolved ? '■' : '□'}  ${d.text}`, { indentLeft: 300, hanging: 300, sz: STYLE.BODY_SZ, before: 20, after: 40 }));
       });
     } else {
-      parts.push(wPara(' ', { borderBottom: '94A3B8', borderBottomVal: 'dashed', borderBottomSz: 4, before: 100, after: 40 }));
-      parts.push(wPara(' ', { borderBottom: '94A3B8', borderBottomVal: 'dashed', borderBottomSz: 4, before: 100, after: 40 }));
+      parts.push(...blankLines(2));
     }
 
-    // 预习质量验收快测（仅限存在真实精校题时导出）
+    // 预习质量验收快测（调用统一智能横排题目块）
     if (qItems.length) {
       parts.push(secHead(nextDocNum(), '预习质量验收快测', `共 ${qItems.length} 题 · 一道一对答案，错题合答案重做`));
       qItems.forEach((item, idx) => {
-        const isChoice = item.type === 'CHOICE' && Array.isArray(item.options);
-        const rawPrompt = String(item.prompt || '').replace(/^判断正误[：:]\s*/, '').trim();
-        const hasParen = /[（(]\s*[）)]\s*$/.test(rawPrompt);
-        parts.push(wPara(
-          `${idx + 1}. ${rawPrompt}${!isChoice ? '（判断对错）' : ''}${hasParen ? '' : '（      ）'}`,
-          { bold: true, sz: 21, color: '0F172A', before: 90, after: 40, keepNext: true }
-        ));
-        if (isChoice) {
-          const maxOptLen = Math.max(...item.options.map(o => cleanMathForWord(o).replace(/\s/g, '').length));
-          const opts = item.options.map((o, oi) => `${letters[oi]}. ${cleanMathForWord(o)}`);
-          if (maxOptLen <= 12) {
-            parts.push(wTable([[opts[0] || '', opts[1] || '', opts[2] || '', opts[3] || '']], [2409, 2409, 2410, 2410], { borderless: true, sz: 20, padY: 30, padX: 60 }));
-          } else if (maxOptLen <= 24) {
-            parts.push(wTable([[opts[0] || '', opts[1] || ''], [opts[2] || '', opts[3] || '']], [4819, 4819], { borderless: true, sz: 20, padY: 30, padX: 60 }));
-          } else {
-            opts.forEach(o => parts.push(wPara(o, { indentLeft: 320, sz: 20, before: 15, after: 25 })));
-          }
-        } else {
-          parts.push(wTable([['□ 说法正确（√）', '□ 说法有误（×）']], [4819, 4819], { borderless: true, sz: 20, padY: 30, padX: 60 }));
-        }
+        parts.push(...renderQuestionBlock(idx + 1, item));
       });
     }
 
-    // 末页：独立分页参考答案与家长抽查页（仅当存在真实答案时生成）
+    // 末页：独立分页参考答案与家长抽查页
     const hasDocxAns = guide.selfChecks.length > 0 || (realExample && kp.answerText) || qItems.length > 0;
     if (hasDocxAns) {
       let ansIdx = 0;
       const nextAnsDocNum = () => cnNums[ansIdx++] || String(ansIdx);
-      parts.push(wPara('参考答案与家长抽查核对页', {
-        pageBreakBefore: true, align: 'center', bold: true, sz: 28, color: '0F172A', before: 0, after: 40
-      }));
-      parts.push(wPara(`${kp.semester} · ${kp.subject} · ${kp.corePoint}（建议折起或单独裁剪，防偷看）`, {
-        align: 'center', sz: 18, color: '64748B', before: 0, after: 120, borderBottom: '475569', borderBottomVal: 'dashed', borderBottomSz: 8
-      }));
+      parts.push(...answerPageBanner(`${kp.semester} · ${kp.subject} · ${kp.corePoint}`));
 
       if (guide.selfChecks.length) {
         parts.push(secHead(nextAnsDocNum(), '合书 30 秒口头三连自检 · 标准答案'));
         guide.selfChecks.forEach((sc, i) => {
           parts.push(wPara([
-            wRun(`Q${i + 1}：`, { bold: true, sz: 20, color: '1E3A8A' }),
-            wRun(cleanPrintColon(sc.a), { sz: 20, color: '1E293B' })
+            wRun(`Q${i + 1}：`, { bold: true, sz: STYLE.BODY_SZ, color: STYLE.PRIMARY }),
+            wRun(cleanPrintColon(sc.a), { sz: STYLE.BODY_SZ, color: STYLE.TEXT })
           ], { indentLeft: 420, hanging: 420, before: 30, after: 50 }));
         });
       }
 
       if (realExample && kp.answerText) {
         parts.push(secHead(nextAnsDocNum(), '本课典型例题 · 标准详解'));
-        parts.push(wPara(kp.answerText, { sz: 20, before: 40, after: 80 }));
+        parts.push(wPara(kp.answerText, { sz: STYLE.BODY_SZ, before: 40, after: 80 }));
       }
 
       if (qItems.length) {
@@ -2935,8 +2890,8 @@
           const isChoice = item.type === 'CHOICE' && Array.isArray(item.options);
           const ansLbl = isChoice ? letters[Number(item.correctIdx || 0)] : (item.tfCorrect ? '√ 正确' : '× 有误');
           parts.push(wPara([
-            wRun(`第 ${idx + 1} 题  【${ansLbl}】 `, { bold: true, sz: 20, color: '1E3A8A' }),
-            wRun(item.explanation || '', { sz: 20, color: '1E293B' })
+            wRun(`第 ${idx + 1} 题  【${ansLbl}】 `, { bold: true, sz: STYLE.BODY_SZ, color: STYLE.PRIMARY }),
+            wRun(item.explanation || '', { sz: STYLE.BODY_SZ, color: STYLE.TEXT })
           ], { before: 30, after: 55 }));
         });
       }
@@ -2945,26 +2900,30 @@
     const blob = createDocxBlob(parts.join('\n'));
     const shortTitle = String(kp.corePoint || kp.id).replace(/（.*?）/, '').trim();
     downloadBlob(blob, `${kp.semester}_${kp.subject}_预习单_${shortTitle}.docx`);
-    if (typeof showToast === 'function') showToast('📄 已导出原生 Word (.docx) 预习单，可用 Word / WPS / Pages 自由改字号！');
+    if (typeof showToast === 'function') showToast('📄 已导出统一排版 Word (.docx) 预习单，可用 Word / WPS / Pages 自由改字号！');
   };
 
   window.pvExportDoubtHubDocx = function () {
     if (!window.SimpleDocx) return;
-    const { wPara, wTable, createDocxBlob, downloadBlob } = window.SimpleDocx;
+    const { docHeader, secHead, wTable, createDocxBlob, downloadBlob } = window.SimpleDocx;
     const doubts = collectAllActiveDoubts().filter(d => !d.resolved);
+    const todayStr = new Date().toLocaleDateString('zh-CN');
     const parts = [];
-    parts.push(wPara(`明日课堂重点听讲「?」提问总单（待解决 ${doubts.length} 条）`, {
-      align: 'center', bold: true, sz: 30, color: '0F172A', before: 0, after: 120, borderBottom: '0F172A', borderBottomSz: 12
-    }));
+    parts.push(...docHeader(
+      '明日课堂重点听讲「?」提问总单',
+      `跨学科汇总 · 待解决 ${doubts.length} 条疑点`,
+      `日期：${todayStr}     姓名：若婷     家长签字：____________`
+    ));
+    parts.push(secHead('一', '待听讲疑点追踪表', '课堂听懂后在右侧方框打勾'));
     const rows = [['学期 / 学科', '对应课次', '我的卡壳疑点（课堂听懂打勾）', '已听懂']];
     if (doubts.length === 0) {
-      rows.push(['—', '—', '当前暂无待解决的课堂疑点', '□']);
+      rows.push(['—', '—', '当前暂无待解决的课堂疑点', { text: '□', align: 'center' }]);
     } else {
       doubts.forEach(d => rows.push([`${d.semester} · ${d.subject}`, d.corePoint, d.text, { text: '□', align: 'center' }]));
     }
     parts.push(wTable(rows, [1600, 2600, 4538, 900], { headerRow: true, sz: 20, padY: 65, padX: 80 }));
     const blob = createDocxBlob(parts.join('\n'));
-    downloadBlob(blob, `明日课堂提问总单_${new Date().toLocaleDateString('zh-CN').replace(/\//g, '-')}.docx`);
-    if (typeof showToast === 'function') showToast('📄 已导出原生 Word (.docx) 课堂提问总单！');
+    downloadBlob(blob, `明日课堂提问总单_${todayStr.replace(/\//g, '-')}.docx`);
+    if (typeof showToast === 'function') showToast('📄 已导出统一排版 Word (.docx) 课堂提问总单！');
   };
 })();

@@ -1737,7 +1737,7 @@ window.renderUnitArchetypeMatrixHtml = function renderUnitArchetypeMatrixHtml(cu
               🖨️ <span>A4打印本单元模板放桌边</span>
             </button>
             <button class="zen-btn-sm" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.3);" onclick="exportElementWord('archetype-matrix-export-root', '${docTitle.replace(/'/g, "\\'")}', '${docSub.replace(/'/g, "\\'")}')">
-              📘 导出Word
+              📄 导出 DOCX
             </button>
           </div>
         </div>

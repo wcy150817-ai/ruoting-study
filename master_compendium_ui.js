@@ -618,7 +618,7 @@ function renderMasterMapView() {
               📝 打印红字挖空默写卷
             </button>
             <button class="mm-btn word" onclick="exportMasterCompendiumWord()">
-              📄 导出Word
+              📄 导出 DOCX
             </button>
             <button class="mm-btn md" onclick="exportMasterCompendiumMd()">
               ⬇️ 导出MD
@@ -926,11 +926,120 @@ function printCurrentMasterCompendium(asClozeSheet) {
 }
 
 function exportMasterCompendiumWord() {
+  if (!window.SimpleDocx) {
+    if (typeof showToast === 'function') showToast('⚠️ DOCX 导出引擎未加载，请刷新页面后重试');
+    return;
+  }
   const st = window.MASTER_MAP_STATE;
   const curStage = (typeof STATE !== 'undefined' && STATE.stageFocus && STATE.stageFocus !== 'ALL') ? STATE.stageFocus : '初一上';
   const curSubjObj = getEnrichedSubjectCompendium(st.subject, curStage) || getEnrichedSubjectCompendium('语文', curStage);
-  if (typeof exportElementWord === 'function') {
-    exportElementWord('mm-printable-stage', `${curSubjObj.subject}_${curStage}_王牌提分宝典_必背底子与答题公式SOP`, curSubjObj.summary);
+  if (!curSubjObj) return;
+
+  const {
+    STYLE, wRun, wPara, docHeader, secHead, calloutBox, answerPageBanner, createDocxBlob, downloadBlob
+  } = window.SimpleDocx;
+
+  const isCloze = Boolean(st.clozeMode);
+  const modeLabel = isCloze ? '红字挖空默写卷（末页附答案）' : '完整精编背诵讲义（红字标重）';
+  const todayStr = new Date().toLocaleDateString('zh-CN');
+  const parts = [];
+  const clozeAnswers = [];
+
+  parts.push(...docHeader(
+    `${curSubjObj.subject}（${curStage}）· 王牌提分宝典`,
+    curSubjObj.summary || `${curStage}高频必背底子 + 题型答题 SOP + 红字易错排雷`,
+    `日期：${todayStr}     模式：${modeLabel}     家长签字：____________`
+  ));
+
+  const cnNums = ['一', '二', '三', '四', '五'];
+  let secIdx = 0;
+
+  // 按当前筛选条件导出（保持所见即所得）
+  (curSubjObj.pillars || []).forEach(p => {
+    if (st.pillarFilter && st.pillarFilter !== 'ALL' && p.key !== st.pillarFilter) return;
+    const filteredGroups = [];
+    (p.groups || []).forEach(g => {
+      const items = (g.items || []).filter(it => {
+        const m = getNodeMark(it.id);
+        if (st.statusFilter === 'DONE' && m.status !== 'done') return false;
+        if (st.statusFilter === 'REVIEW' && m.status !== 'review') return false;
+        if (st.statusFilter === 'STARRED' && !m.starred) return false;
+        if (st.statusFilter === 'UNMASTERED' && m.status === 'done') return false;
+        if (st.searchQuery && !(`${it.title} ${it.tag} ${it.text} ${m.note || ''}`).toLowerCase().includes(st.searchQuery.toLowerCase())) return false;
+        return true;
+      });
+      if (items.length) filteredGroups.push({ groupTitle: g.groupTitle, items });
+    });
+    if (!filteredGroups.length) return;
+
+    const cleanPTitle = String(p.title || '').replace(/^[一二三四五]+、\s*/, '').trim();
+    parts.push(secHead(cnNums[secIdx++] || '', cleanPTitle, p.badge || ''));
+
+    filteredGroups.forEach(g => {
+      if (g.groupTitle) {
+        parts.push(wPara(`▸ ${g.groupTitle}`, { bold: true, sz: STYLE.STEM_SZ, color: '3730A3', before: 90, after: 35, keepNext: true }));
+      }
+      g.items.forEach(it => {
+        const m = getNodeMark(it.id);
+        const box = m.status === 'done' ? '■' : '□';
+        const star = m.starred ? ' ★' : '';
+        parts.push(wPara([
+          wRun(`${box}  `, { bold: true, sz: 21, color: STYLE.PRIMARY }),
+          it.tag ? wRun(`[${it.tag}] `, { bold: true, sz: 19, color: '3730A3' }) : '',
+          wRun(`${it.title}${star}`, { bold: true, sz: STYLE.STEM_SZ, color: STYLE.INK })
+        ], { indentLeft: 300, hanging: 300, before: 65, after: 25, keepNext: true }));
+
+        // 解析 {{红字}}：背诵版标深红加粗，默写版转 ______ 并记录到独立答案页！
+        const raw = String(it.text || '');
+        const runs = [];
+        const re = /\{\{([\s\S]*?)\}\}/g;
+        let lastIdx = 0;
+        let match;
+        const itemAnswers = [];
+        while ((match = re.exec(raw)) !== null) {
+          if (match.index > lastIdx) {
+            runs.push(wRun(raw.slice(lastIdx, match.index), { sz: STYLE.BODY_SZ, color: STYLE.TEXT }));
+          }
+          const inner = match[1];
+          if (isCloze) {
+            const ansIdx = clozeAnswers.length + 1;
+            clozeAnswers.push({ num: ansIdx, title: it.title, val: inner });
+            itemAnswers.push(`(${ansIdx})${inner}`);
+            runs.push(wRun(`（${ansIdx}）________`, { bold: true, sz: STYLE.BODY_SZ, color: 'B91C1C' }));
+          } else {
+            runs.push(wRun(`【${inner}】`, { bold: true, sz: STYLE.BODY_SZ, color: 'B91C1C' }));
+          }
+          lastIdx = match.index + match[0].length;
+        }
+        if (lastIdx < raw.length) {
+          runs.push(wRun(raw.slice(lastIdx), { sz: STYLE.BODY_SZ, color: STYLE.TEXT }));
+        }
+        parts.push(wPara(runs.length ? runs : raw, { indentLeft: 300, sz: STYLE.BODY_SZ, before: 0, after: 65 }));
+
+        if (m.note) {
+          parts.push(calloutBox('我的批注', m.note, 'amber'));
+        }
+      });
+    });
+  });
+
+  if (isCloze && clozeAnswers.length > 0) {
+    parts.push(...answerPageBanner(`${curSubjObj.subject}（${curStage}）王牌提分宝典 · 挖空默写标准答案`));
+    parts.push(secHead('一', '红字挖空标准答案核对表', `共 ${clozeAnswers.length} 空`));
+    clozeAnswers.forEach(a => {
+      parts.push(wPara([
+        wRun(`(${a.num}) `, { bold: true, sz: STYLE.BODY_SZ, color: STYLE.PRIMARY }),
+        wRun(a.val, { bold: true, sz: STYLE.BODY_SZ, color: 'B91C1C' }),
+        wRun(`   （${a.title}）`, { sz: 18, color: STYLE.MUTED })
+      ], { indentLeft: 380, hanging: 380, before: 20, after: 40 }));
+    });
+  }
+
+  const blob = createDocxBlob(parts.join('\n'));
+  const fileName = `${curSubjObj.subject}_${curStage}_王牌提分宝典${isCloze ? '_挖空默写卷' : ''}.docx`;
+  downloadBlob(blob, fileName);
+  if (typeof showToast === 'function') {
+    showToast(`📄 已导出统一排版 Word (.docx)：${fileName}`);
   }
 }
 

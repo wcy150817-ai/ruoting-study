@@ -112,6 +112,7 @@
 
   function xmlEsc(str) {
     return String(str == null ? '' : str)
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
@@ -177,18 +178,11 @@
   }
 
   function wPara(runsOrText, opts = {}) {
+    // 严格遵循 ECMA-376 CT_PPr 元素顺序: keepNext -> keepLines -> pageBreakBefore -> pBdr -> shd -> spacing -> ind -> jc
     const pPrParts = [];
-    if (opts.align) pPrParts.push(`<w:jc w:val="${opts.align}"/>`);
     if (opts.keepNext) pPrParts.push('<w:keepNext/>');
     if (opts.keepLines) pPrParts.push('<w:keepLines/>');
     if (opts.pageBreakBefore) pPrParts.push('<w:pageBreakBefore/>');
-    if (opts.indentLeft || opts.hanging) {
-      pPrParts.push(`<w:ind${opts.indentLeft ? ` w:left="${opts.indentLeft}"` : ''}${opts.hanging ? ` w:hanging="${opts.hanging}"` : ''}/>`);
-    }
-    pPrParts.push(`<w:spacing w:before="${opts.before != null ? opts.before : 40}" w:after="${opts.after != null ? opts.after : 70}" w:line="${opts.line || 310}" w:lineRule="auto"/>`);
-    if (opts.shading) {
-      pPrParts.push(`<w:shd w:val="clear" w:color="auto" w:fill="${opts.shading}"/>`);
-    }
     if (opts.borderBottom || opts.borderLeft || opts.borderBox) {
       const bParts = [];
       if (opts.borderBox) {
@@ -203,6 +197,14 @@
       }
       pPrParts.push(`<w:pBdr>${bParts.join('')}</w:pBdr>`);
     }
+    if (opts.shading) {
+      pPrParts.push(`<w:shd w:val="clear" w:color="auto" w:fill="${opts.shading}"/>`);
+    }
+    pPrParts.push(`<w:spacing w:before="${opts.before != null ? opts.before : 40}" w:after="${opts.after != null ? opts.after : 70}" w:line="${opts.line || 310}" w:lineRule="auto"/>`);
+    if (opts.indentLeft || opts.hanging) {
+      pPrParts.push(`<w:ind${opts.indentLeft ? ` w:left="${opts.indentLeft}"` : ''}${opts.hanging ? ` w:hanging="${opts.hanging}"` : ''}/>`);
+    }
+    if (opts.align) pPrParts.push(`<w:jc w:val="${opts.align}"/>`);
     const content = Array.isArray(runsOrText) ? runsOrText.join('') : wRun(runsOrText, opts);
     return `<w:p><w:pPr>${pPrParts.join('')}</w:pPr>${content}</w:p>`;
   }
@@ -293,8 +295,8 @@
     <w:rPrDefault>
       <w:rPr>
         <w:rFonts w:ascii="微软雅黑" w:eastAsia="微软雅黑" w:hAnsi="微软雅黑" w:cs="微软雅黑"/>
-        <w:sz w:val="21"/><w:szCs w:val="21"/>
-        <w:color w:val="111827"/>
+        <w:color w:val="1E293B"/>
+        <w:sz w:val="20"/><w:szCs w:val="20"/>
       </w:rPr>
     </w:rPrDefault>
     <w:pPrDefault>
@@ -341,11 +343,300 @@
     setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
 
+  // ==========================================================================
+  // 🎨 全站统一出版级 DOCX 排版设计系统（所有模块共用，确保版式/字号/配色/横排选项 100% 一致）
+  // A4 竖版可用内容宽度 = 9638 twips；主色深蓝 1E3A8A；正文字号 10pt (sz=20)；纯文本复选框 □ / ■
+  // ==========================================================================
+  const STYLE = {
+    CONTENT_W: 9638,
+    PRIMARY: '1E3A8A',
+    INK: '0F172A',
+    TEXT: '1E293B',
+    MUTED: '64748B',
+    TITLE_SZ: 32,   // 16pt
+    SEC_SZ: 24,     // 12pt
+    STEM_SZ: 21,    // 10.5pt
+    BODY_SZ: 20,    // 10pt
+    META_SZ: 18     // 9pt
+  };
+
+  const TONE_MAP = {
+    indigo: { label: '3730A3', text: '1E1B4B', bg: 'F5F3FF', border: '4F46E5' },
+    blue:   { label: '1E3A8A', text: '1E293B', bg: 'EFF6FF', border: '1E3A8A' },
+    red:    { label: '9F1239', text: '881337', bg: 'FFF1F2', border: 'E11D48' },
+    green:  { label: '065F46', text: '065F46', bg: 'ECFDF5', border: '10B981' },
+    amber:  { label: '92400E', text: '78350F', bg: 'FFFBEB', border: 'D97706' }
+  };
+
+  function cleanColon(str) {
+    return String(str == null ? '' : str)
+      .replace(/：+/g, '：')
+      .replace(/：\s*:/g, '：')
+      .replace(/:\s*：/g, '：')
+      .replace(/^[•·\-]\s*/, '')
+      .trim();
+  }
+
+  // ① 统一文档页眉（大标题 + 副标题 + 日期/状态/签字线 + 底部 1.5pt 实黑分割线）
+  function docHeader(title, subtitle, metaLine) {
+    const todayStr = new Date().toLocaleDateString('zh-CN');
+    const out = [];
+    out.push(wPara(title, {
+      align: 'center', bold: true, sz: STYLE.TITLE_SZ, color: STYLE.INK, before: 0, after: 80
+    }));
+    if (subtitle) {
+      if (Array.isArray(subtitle)) {
+        out.push(wPara(subtitle, { align: 'center', before: 0, after: 45 }));
+      } else {
+        out.push(wPara(subtitle, { align: 'center', sz: 19, color: '475569', before: 0, after: 45 }));
+      }
+    }
+    const meta = metaLine || `日期：${todayStr}     姓名：若婷     家长签字：____________`;
+    out.push(wPara(meta, {
+      align: 'center', sz: STYLE.META_SZ, color: '475569', before: 0, after: 140,
+      borderBottom: STYLE.INK, borderBottomSz: 12
+    }));
+    return out;
+  }
+
+  // ② 统一浅蓝左竖条章节标题栏（全站所有大题/板块共用）
+  function secHead(num, title, note) {
+    const prefix = num ? `${num}、` : '';
+    return wPara([
+      wRun(`${prefix}${title}`, { bold: true, sz: STYLE.SEC_SZ, color: STYLE.PRIMARY }),
+      note ? wRun(`   （${note}）`, { sz: STYLE.META_SZ, color: STYLE.MUTED }) : ''
+    ], {
+      before: 180, after: 90, keepNext: true,
+      shading: 'EFF6FF', borderLeft: STYLE.PRIMARY, borderLeftSz: 24
+    });
+  }
+
+  // ③ 统一语义强调色条盒（靶心 / 避坑排雷 / 听讲雷达 / 注意事项）
+  function calloutBox(label, text, tone = 'indigo') {
+    const t = TONE_MAP[tone] || TONE_MAP.indigo;
+    return wPara([
+      label ? wRun(`【${label}】 `, { bold: true, sz: STYLE.BODY_SZ, color: t.label }) : '',
+      wRun(cleanColon(text), { sz: STYLE.BODY_SZ, color: t.text, bold: tone === 'indigo' })
+    ], {
+      shading: t.bg, borderLeft: t.border, borderLeftSz: 18, before: 55, after: 80
+    });
+  }
+
+  // ④ 统一虚线答题/演算横线
+  function blankLines(count = 3) {
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      out.push(wPara(' ', {
+        borderBottom: '94A3B8', borderBottomVal: 'dashed', borderBottomSz: 4, before: 120, after: 40
+      }));
+    }
+    return out;
+  }
+
+  // ⑤ 统一智能横排题目块（选择题自动 4列/2列/竖排；判断题统一 2列；主观题自动附虚线答题区；支持紧跟解析模式）
+  function renderQuestionBlock(idx, q, opts = {}) {
+    const letters = ['A', 'B', 'C', 'D'];
+    const out = [];
+    const normType = String(q.type || 'CHOICE').toUpperCase();
+    const isChoice = normType === 'CHOICE' && Array.isArray(q.options) && q.options.length > 0;
+    const isTf = normType === 'TF';
+    const rawPrompt = cleanColon(String(q.prompt || q.q || '').replace(/^判断正误[：:]\s*/, ''));
+    const hasParen = /[（(]\s*[）)]\s*$/.test(rawPrompt);
+    const scoreTag = q.score ? `（${q.score}分）` : '';
+    const metaTag = opts.metaPrefix ? `[${opts.metaPrefix}] ` : '';
+
+    if (opts.metaLine) {
+      out.push(wPara(opts.metaLine, { sz: 17, color: STYLE.MUTED, before: 70, after: 15, keepNext: true }));
+    }
+
+    const stemSuffix = (isChoice || isTf)
+      ? `${isTf ? '（判断对错）' : ''}${hasParen ? '' : '（      ）'}`
+      : '';
+    out.push(wPara(
+      `${idx}. ${scoreTag}${metaTag}${rawPrompt}${stemSuffix}`,
+      { bold: true, sz: STYLE.STEM_SZ, color: STYLE.INK, before: opts.metaLine ? 10 : 90, after: 40, keepNext: true }
+    ));
+
+    if (isChoice) {
+      const cleanedOpts = q.options.map((o, oi) => {
+        const cleanO = cleanMathForWord(o).trim();
+        const hasPrefix = /^[A-D][.、．\s]/.test(cleanO);
+        return hasPrefix ? cleanO : `${letters[oi] || 'A'}. ${cleanO}`;
+      });
+      const maxLen = Math.max(...q.options.map(o => cleanMathForWord(o).replace(/\s/g, '').length));
+      if (maxLen <= 12 && cleanedOpts.length <= 4) {
+        out.push(wTable(
+          [[cleanedOpts[0] || '', cleanedOpts[1] || '', cleanedOpts[2] || '', cleanedOpts[3] || '']],
+          [2409, 2409, 2410, 2410],
+          { borderless: true, sz: STYLE.BODY_SZ, padY: 30, padX: 60 }
+        ));
+      } else if (maxLen <= 24 && cleanedOpts.length <= 4) {
+        out.push(wTable(
+          [[cleanedOpts[0] || '', cleanedOpts[1] || ''], [cleanedOpts[2] || '', cleanedOpts[3] || '']],
+          [4819, 4819],
+          { borderless: true, sz: STYLE.BODY_SZ, padY: 30, padX: 60 }
+        ));
+      } else {
+        cleanedOpts.forEach(o => out.push(wPara(o, { indentLeft: 320, sz: STYLE.BODY_SZ, before: 15, after: 25 })));
+      }
+    } else if (isTf) {
+      out.push(wTable(
+        [['□ 说法正确（√）', '□ 说法有误（×）']],
+        [4819, 4819],
+        { borderless: true, sz: STYLE.BODY_SZ, padY: 30, padX: 60 }
+      ));
+    } else if (!opts.inlineAnswer) {
+      out.push(...blankLines(opts.blankLineCount || 3));
+    }
+
+    if (opts.inlineAnswer) {
+      const ansLines = [];
+      if (opts.answerText) ansLines.push(wRun(`【标准答案】${opts.answerText}`, { bold: true, sz: 19, color: STYLE.PRIMARY }));
+      if (opts.solutionSteps) ansLines.push(wRun(`\n【解题步骤】${opts.solutionSteps}`, { sz: 19, color: STYLE.TEXT }));
+      if (opts.explanation) ansLines.push(wRun(`\n【解析防坑】${opts.explanation}`, { sz: 19, color: '475569' }));
+      if (ansLines.length) {
+        out.push(wPara(ansLines, {
+          shading: 'F8FAFC', borderLeft: '64748B', borderLeftSz: 12, indentLeft: 240, before: 35, after: 75
+        }));
+      }
+    }
+
+    return out;
+  }
+
+  // ⑥ 统一独立分页参考答案页眉
+  function answerPageBanner(subTitle) {
+    return [
+      wPara('参考答案与家长抽查核对页', {
+        pageBreakBefore: true, align: 'center', bold: true, sz: 28, color: STYLE.INK, before: 0, after: 40
+      }),
+      wPara(`${subTitle || ''}（建议折起或单独裁剪，防偷看）`, {
+        align: 'center', sz: STYLE.META_SZ, color: STYLE.MUTED, before: 0, after: 120,
+        borderBottom: '475569', borderBottomVal: 'dashed', borderBottomSz: 8
+      })
+    ];
+  }
+
+  // ⑦ 通用 DOM 结构转统一排版原生 .docx（替代所有旧版伪 HTML .doc 导出！）
+  function exportDomToDocx(el, title, subtitle, fileName) {
+    if (!el) return;
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll('button:not(.drill-big-card), .no-print, .comm-segmented-bar, .drill-nav-header, .qbank-filter-bar, .qbank-add-drawer, .universal-page-bar, .answer-mask-box, input, select, textarea, svg, style, script').forEach(n => n.remove());
+
+    const parts = [];
+    parts.push(...docHeader(title || '学习资料导出', subtitle || ''));
+
+    const cnNums = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二'];
+    let hCount = 0;
+    const bodyParts = [];
+
+    const cleanTxt = (n) => String((n && n.textContent) || '').replace(/\s+/g, ' ').trim();
+
+    const walk = (node) => {
+      if (!node) return;
+      if (node.nodeType === 3) {
+        const t = String(node.textContent || '').replace(/\s+/g, ' ').trim();
+        if (t.length >= 2) bodyParts.push(wPara(t, { sz: STYLE.BODY_SZ, color: STYLE.TEXT, before: 25, after: 45 }));
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      const tag = node.tagName.toLowerCase();
+      const cls = String(node.className || '');
+
+      // 跳过隐藏的交互弹层
+      if (node.style && node.style.display === 'none') return;
+
+      // 导航大卡片（如 错题与习惯 HOME 的 .drill-big-card）
+      if (cls.includes('drill-big-card')) {
+        const cTitle = cleanTxt(node.querySelector('.drill-card-title'));
+        const cSub = cleanTxt(node.querySelector('.drill-card-sub'));
+        const cFoot = cleanTxt(node.querySelector('.drill-card-footer'));
+        if (cTitle) {
+          bodyParts.push(secHead(cnNums[hCount++] || String(hCount), cTitle));
+          if (cSub) bodyParts.push(wPara(cSub, { sz: STYLE.BODY_SZ, color: STYLE.TEXT, before: 25, after: 40 }));
+          if (cFoot) bodyParts.push(wPara(`说明：${cFoot}`, { sz: STYLE.META_SZ, color: STYLE.MUTED, before: 10, after: 60 }));
+        }
+        return;
+      }
+
+      if (tag === 'table') {
+        const trEls = Array.from(node.querySelectorAll('tr'));
+        if (!trEls.length) return;
+        const maxCols = Math.max(1, ...trEls.map(tr => tr.children.length));
+        const colW = Math.floor(STYLE.CONTENT_W / maxCols);
+        const colWidths = Array.from({ length: maxCols }, (_, i) => i === maxCols - 1 ? STYLE.CONTENT_W - colW * (maxCols - 1) : colW);
+        const rows = trEls.map(tr => {
+          const cells = Array.from(tr.children).map(td => cleanMathForWord(cleanTxt(td)));
+          while (cells.length < maxCols) cells.push('');
+          return cells.slice(0, maxCols);
+        });
+        const hasTh = trEls[0] && trEls[0].querySelector('th');
+        bodyParts.push(wTable(rows, colWidths, { headerRow: Boolean(hasTh), sz: 19, padY: 50, padX: 75 }));
+        return;
+      }
+
+      if (tag === 'h1' || tag === 'h2' || cls.includes('aub-unit-title') || cls.includes('kp-title')) {
+        const txt = cleanTxt(node);
+        if (txt) {
+          const hasLeadingNum = /^[一二三四五六七八九十\d]+[、.．]/.test(txt);
+          bodyParts.push(secHead(hasLeadingNum ? '' : (cnNums[hCount++] || ''), txt));
+        }
+        return;
+      }
+
+      if (tag === 'h3' || tag === 'h4') {
+        const txt = cleanTxt(node);
+        if (txt) {
+          bodyParts.push(wPara(txt, { bold: true, sz: STYLE.STEM_SZ, color: STYLE.PRIMARY, before: 90, after: 35, keepNext: true }));
+        }
+        return;
+      }
+
+      if (tag === 'li') {
+        const txt = cleanTxt(node);
+        if (txt) {
+          bodyParts.push(wPara(`•  ${txt}`, { indentLeft: 300, hanging: 240, sz: STYLE.BODY_SZ, color: STYLE.TEXT, before: 20, after: 40 }));
+        }
+        return;
+      }
+
+      if (tag === 'p' || (node.children.length === 0)) {
+        const txt = cleanTxt(node);
+        if (txt) {
+          bodyParts.push(wPara(txt, { sz: STYLE.BODY_SZ, color: STYLE.TEXT, before: 25, after: 50 }));
+        }
+        return;
+      }
+
+      Array.from(node.childNodes).forEach(walk);
+    };
+
+    Array.from(clone.childNodes).forEach(walk);
+
+    // 兜底保障：若纯表格/纯列表页没有产生浅蓝左竖条章节标题栏，则自动补全统一主章节栏
+    if (hCount === 0) {
+      parts.push(secHead('一', title || '学习内容明细'));
+    }
+    parts.push(...bodyParts);
+
+    const blob = createDocxBlob(parts.join('\n'));
+    window.SimpleDocx.downloadBlob(blob, fileName || `${title || '学习资料'}.docx`);
+  }
+
   window.SimpleDocx = {
+    STYLE,
     wRun,
     wPara,
     wTable,
     cleanMathForWord,
+    cleanColon,
+    docHeader,
+    secHead,
+    calloutBox,
+    blankLines,
+    renderQuestionBlock,
+    answerPageBanner,
+    exportDomToDocx,
     createDocxBlob,
     downloadBlob
   };

@@ -191,41 +191,15 @@ function printElementContent(elId, customTitle, customSubtitle) {
 function exportElementWord(elId, customTitle, customSubtitle) {
   const el = document.getElementById(elId);
   if (!el) return;
+  if (!window.SimpleDocx) {
+    if (typeof showToast === 'function') showToast('⚠️ DOCX 导出引擎未加载，请刷新页面后重试');
+    return;
+  }
   const info = getActiveTabTitleInfo();
   const title = customTitle || info.title;
   const subtitle = customSubtitle || info.subtitle;
-
-  const clone = el.cloneNode(true);
-  clone.querySelectorAll('button, .no-print, .comm-segmented-bar, .drill-nav-header, .qbank-filter-bar, .qbank-add-drawer, .universal-page-bar, input, select, textarea, svg').forEach(n => n.remove());
-
-  const docHtml = `<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
-  <head><meta charset="utf-8"><title>${title}</title>
-  <style>
-    body { font-family: "SimSun", "Microsoft YaHei", sans-serif; font-size: 10.5pt; line-height: 1.6; color: #111; }
-    h1 { font-size: 16pt; text-align: center; margin-bottom: 4pt; }
-    h2 { font-size: 13pt; color: #1e293b; border-bottom: 1px solid #94a3b8; padding-bottom: 3pt; margin-top: 12pt; }
-    h3, h4 { font-size: 11pt; color: #334155; margin-top: 8pt; }
-    table { width: 100%; border-collapse: collapse; margin: 8pt 0; }
-    th, td { border: 1px solid #64748b; padding: 6pt 8pt; font-size: 9.5pt; vertical-align: top; }
-    th { background-color: #f1f5f9; font-weight: bold; }
-    .meta { text-align: center; color: #475569; font-size: 9.5pt; margin-bottom: 14pt; border-bottom: 2px solid #0f172a; padding-bottom: 8pt; }
-  </style></head>
-  <body>
-    <h1>${title}</h1>
-    <div class="meta">${subtitle} | 导出日期：${new Date().toLocaleDateString('zh-CN')}</div>
-    ${clone.innerHTML}
-  </body></html>`;
-
-  const blob = new Blob(['\ufeff', docHtml], { type: 'application/msword;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${title.replace(/[\\/:*?"<>|\s]+/g, '_')}.doc`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-  if (typeof showToast === 'function') showToast('📘 已导出当前页为 Word (.doc) 文档！');
+  window.SimpleDocx.exportDomToDocx(el, title, subtitle, `${title.replace(/[\\/:*?"<>|\s]+/g, '_')}.docx`);
+  if (typeof showToast === 'function') showToast('📄 已导出统一排版 Word (.docx) 文档（Word/WPS/Pages 直接可调字号）！');
 }
 
 function exportElementMarkdown(elId, customTitle, customSubtitle) {
@@ -277,13 +251,25 @@ function printCurrentActivePage() {
 function exportCurrentActivePageWord() {
   const tabKey = (typeof STATE !== 'undefined' && STATE.activeTab) ? STATE.activeTab : 'macro';
   if (tabKey === 'macro' && typeof STATE !== 'undefined' && STATE.drillLevel === 'CHAPTER' && STATE.subjectVisualMode === 'PAPER_GEN') {
-    if (typeof exportPaperAsWordDoc === 'function') {
-      exportPaperAsWordDoc();
+    if (typeof exportPaperAsWord === 'function') {
+      exportPaperAsWord();
       return;
     }
   }
   if (tabKey === 'qbank') {
     exportFilteredQBankWord(window.QBANK_STATE.printAnswerMode);
+    return;
+  }
+  if (tabKey === 'preview' && typeof pvExportCurrentLessonDocx === 'function') {
+    pvExportCurrentLessonDocx();
+    return;
+  }
+  if (tabKey === 'mastermap' && typeof exportMasterCompendiumWord === 'function') {
+    exportMasterCompendiumWord();
+    return;
+  }
+  if (tabKey === 'unitcheck' && typeof ucExportDocx === 'function') {
+    ucExportDocx('both');
     return;
   }
   const info = getActiveTabTitleInfo();
@@ -297,11 +283,11 @@ function renderUniversalPageActionBar(targetElId, title, subtitle) {
     <div class="universal-page-bar no-print">
       <div class="upb-left">
         <span class="upb-badge">🖨️ 本页支持导出与打印</span>
-        <span class="upb-desc">${subtitle || '可将当前页面的考点、方法或清单直接 A4 打印或导出为 Word / Markdown'}</span>
+        <span class="upb-desc">${subtitle || '可将当前页面的考点、方法或清单直接 A4 打印或导出为统一排版 Word (.docx) / Markdown'}</span>
       </div>
       <div class="upb-actions">
         <button class="zen-btn-sm primary" onclick="printElementContent('${targetElId}', '${safeTitle}', '${safeSub}')">🖨️ A4打印/存PDF</button>
-        <button class="zen-btn-sm" onclick="exportElementWord('${targetElId}', '${safeTitle}', '${safeSub}')">📘 导出Word</button>
+        <button class="zen-btn-sm" onclick="exportElementWord('${targetElId}', '${safeTitle}', '${safeSub}')">📄 导出 DOCX</button>
         <button class="zen-btn-sm" onclick="exportElementMarkdown('${targetElId}', '${safeTitle}', '${safeSub}')">⬇️ 导出MD</button>
       </div>
     </div>
@@ -663,7 +649,7 @@ function renderUnitArchetypeMatrixHtml(curSubjName, curSem, chaptersInput, lockS
           </div>
           <div class="ahb-actions no-print">
             <button class="zen-btn-sm primary" onclick="printElementContent('archetype-matrix-export-root', '${docTitle.replace(/'/g, "\\'")}', '${docSub.replace(/'/g, "\\'")}')">🖨️ A4 打印本页套路手册</button>
-            <button class="zen-btn-sm" onclick="exportElementWord('archetype-matrix-export-root', '${docTitle.replace(/'/g, "\\'")}', '${docSub.replace(/'/g, "\\'")}')">📘 导出 Word (.doc)</button>
+            <button class="zen-btn-sm" onclick="exportElementWord('archetype-matrix-export-root', '${docTitle.replace(/'/g, "\\'")}', '${docSub.replace(/'/g, "\\'")}')">📄 导出 Word (.docx)</button>
             <button class="zen-btn-sm" onclick="exportElementMarkdown('archetype-matrix-export-root', '${docTitle.replace(/'/g, "\\'")}', '${docSub.replace(/'/g, "\\'")}')">⬇️ 导出 Markdown (.md)</button>
           </div>
         </div>
@@ -1127,7 +1113,7 @@ function renderCustomQBankView() {
           </button>
           <button class="zen-btn-sm" onclick="practiceFilteredQBankOnline()">⚡ 在线刷当前筛选题 (${Math.min(allFiltered.length, 12)}题)</button>
           <button class="zen-btn-sm primary" onclick="printFilteredQBank(window.QBANK_STATE.printAnswerMode)">🖨️ A4 打印当前题库 (${displayList.length}题)</button>
-          <button class="zen-btn-sm" onclick="exportFilteredQBankWord(window.QBANK_STATE.printAnswerMode)">📘 导出 Word (.doc)</button>
+          <button class="zen-btn-sm" onclick="exportFilteredQBankWord(window.QBANK_STATE.printAnswerMode)">📄 导出 Word (.docx)</button>
           <button class="zen-btn-sm" onclick="exportFilteredQBankMd()">⬇️ 导出 Markdown (.md)</button>
         </div>
       </div>
@@ -1631,14 +1617,80 @@ function printFilteredQBank(answerMode) {
 }
 
 function exportFilteredQBankWord(answerMode) {
-  const { title, subtitle, bodyHtml } = buildFormattedQBankPrintHtml(answerMode || window.QBANK_STATE.printAnswerMode);
-  const tempDiv = document.createElement('div');
-  tempDiv.id = 'temp-qbank-word-export';
-  tempDiv.style.display = 'none';
-  tempDiv.innerHTML = bodyHtml;
-  document.body.appendChild(tempDiv);
-  exportElementWord('temp-qbank-word-export', title, subtitle);
-  document.body.removeChild(tempDiv);
+  if (!window.SimpleDocx) {
+    if (typeof showToast === 'function') showToast('⚠️ DOCX 导出引擎未加载，请刷新页面后重试');
+    return;
+  }
+  const st = window.QBANK_STATE;
+  const mode = answerMode || st.printAnswerMode || 'end';
+  const list = getFilteredQuestionsForQBank().slice(0, st.limitCount || 30);
+  const subjLbl = st.subject === 'ALL' ? '九科综合' : st.subject;
+  const semLbl = st.semester === 'ALL' ? '全学期' : st.semester;
+  const title = `若婷专属题库精选训练卷（${subjLbl} · ${semLbl}）`;
+  const modeName = mode === 'inline'
+    ? '讲义背诵版（每题紧跟答案与固定解题步骤 SOP）'
+    : (mode === 'end' ? '标准测试版（卷末独立附答案与步骤详解）' : '纯空白测试卷');
+  const todayStr = new Date().toLocaleDateString('zh-CN');
+
+  const {
+    STYLE, wRun, wPara, docHeader, secHead, renderQuestionBlock,
+    answerPageBanner, createDocxBlob, downloadBlob
+  } = window.SimpleDocx;
+
+  const parts = [];
+  parts.push(...docHeader(
+    title,
+    `共收录 ${list.length} 道精选题目   |   ${modeName}`,
+    `日期：${todayStr}     姓名：若婷     家长签字：____________`
+  ));
+
+  parts.push(secHead('一', '精选靶向训练题', `共 ${list.length} 题 · 选择题已自动智能横排`));
+  list.forEach((item, idx) => {
+    const metaLine = `[${item.subject} · ${item.semester} · ${item.pointTitle}] 【${item.archetype}】${item.isCustom ? ' ★自定义好题' : ''}`;
+    parts.push(...renderQuestionBlock(idx + 1, {
+      type: item.type,
+      prompt: item.q,
+      options: item.options
+    }, {
+      metaLine,
+      blankLineCount: 3,
+      inlineAnswer: mode === 'inline',
+      answerText: item.answer || '',
+      solutionSteps: item.solutionSteps ? item.solutionSteps.replace(/\n/g, ' ➔ ') : '',
+      explanation: item.explanation || ''
+    }));
+  });
+
+  if (mode === 'end' && list.length > 0) {
+    parts.push(...answerPageBanner(`${subjLbl} · ${semLbl} 题库精选训练卷`));
+    parts.push(secHead('一', '参考答案与固定解题步骤 SOP 详解', `共 ${list.length} 题`));
+    list.forEach((item, idx) => {
+      parts.push(wPara([
+        wRun(`第 ${idx + 1} 题  `, { bold: true, sz: STYLE.BODY_SZ, color: STYLE.PRIMARY }),
+        wRun(`【${item.answer}】 `, { bold: true, sz: STYLE.BODY_SZ, color: STYLE.INK }),
+        wRun(`[${item.pointTitle}]`, { sz: 18, color: STYLE.MUTED })
+      ], { before: 45, after: 20, keepNext: true }));
+      if (item.solutionSteps) {
+        parts.push(wPara([
+          wRun('【解题步骤 SOP】 ', { bold: true, sz: 19, color: '3730A3' }),
+          wRun(item.solutionSteps.replace(/\n/g, ' ➔ '), { sz: 19, color: STYLE.TEXT })
+        ], { indentLeft: 300, before: 10, after: 20 }));
+      }
+      if (item.explanation) {
+        parts.push(wPara([
+          wRun('【解析防坑】 ', { bold: true, sz: 19, color: '475569' }),
+          wRun(item.explanation, { sz: 19, color: '475569' })
+        ], { indentLeft: 300, before: 10, after: 45 }));
+      }
+    });
+  }
+
+  const blob = createDocxBlob(parts.join('\n'));
+  const fileName = `${title.replace(/[\\/:*?"<>|\s]+/g, '_')}.docx`;
+  downloadBlob(blob, fileName);
+  if (typeof showToast === 'function') {
+    showToast(`📄 已导出统一排版 Word (.docx) 题库训练卷（${list.length} 题）！`);
+  }
 }
 
 function exportFilteredQBankMd() {

@@ -11129,3 +11129,223 @@ body {
     grid-column: 1 / -1 !important;
   }
 }
+
+
+/* ============================================================================
+   📚 科学预习舱 · 同步宝典原文讲义卡片 & 诚实三级状态样式（零编造占位）
+   ============================================================================ */
+.pv-comp-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pv-comp-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pv-comp-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 10px;
+}
+
+.pv-comp-item {
+  background: #f8fafc;
+  border: 1.5px solid #e2e8f0;
+  border-left: 4px solid #3b82f6;
+  border-radius: 12px;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pv-comp-item.is-sop {
+  background: #f5f3ff;
+  border-color: #ddd6fe;
+  border-left-color: #6366f1;
+}
+
+.pv-comp-item.is-trap {
+  background: #fff1f2;
+  border-color: #fecdd3;
+  border-left-color: #e11d48;
+}
+
+.pv-comp-item-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.pv-comp-badge {
+  font-size: 11px;
+  font-weight: 900;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  white-space: nowrap;
+}
+
+.pv-comp-badge.is-sop {
+  background: #ede9fe;
+  color: #5b21b6;
+}
+
+.pv-comp-badge.is-trap {
+  background: #ffe4e6;
+  color: #be123c;
+}
+
+.pv-comp-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.4;
+}
+
+.pv-comp-body {
+  font-size: 13.5px;
+  color: #1e293b;
+  line-height: 1.72;
+  word-break: break-word;
+}
+
+.pv-comp-body p {
+  margin: 0 0 6px;
+}
+
+.pv-comp-body p:last-child {
+  margin-bottom: 0;
+}
+
+.pv-red-key,
+.pv-red-key-demo {
+  display: inline;
+  background: #fee2e2;
+  color: #b91c1c;
+  font-weight: 800;
+  padding: 0 5px;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+  border-bottom: 1.5px dashed #ef4444;
+}
+
+.pv-red-key.is-masked {
+  background: #334155;
+  color: transparent !important;
+  border-bottom-color: #334155;
+  user-select: none;
+}
+
+.pv-red-key.is-masked * {
+  color: transparent !important;
+}
+
+.pv-tier2-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: #eff6ff;
+  border: 1.5px solid #bfdbfe;
+  border-radius: 14px;
+  padding: 12px 15px;
+  color: #1e3a8a;
+  font-size: 13.5px;
+  line-height: 1.58;
+}
+
+.pv-locked-honest-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pv-locked-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border: 1.5px solid #fcd34d;
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+
+.pv-locked-icon {
+  font-size: 26px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.pv-locked-text h3 {
+  margin: 0 0 5px;
+  font-size: 15.5px;
+  color: #92400e;
+}
+
+.pv-locked-text p {
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  color: #78350f;
+  line-height: 1.6;
+}
+
+.pv-locked-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pv-honest-empty-box {
+  background: #f8fafc;
+  border: 1.5px dashed #cbd5e1;
+  border-radius: 12px;
+  padding: 14px 16px;
+  font-size: 13.5px;
+  color: #475569;
+  line-height: 1.65;
+}
+
+.pv-locked-terms {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.pv-locked-term-row {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pv-locked-term-key {
+  font-weight: 900;
+  font-size: 13.5px;
+  color: #1e3a8a;
+}
+
+.pv-locked-term-val {
+  font-size: 12.5px;
+  color: #475569;
+  line-height: 1.48;
+}
+
+@media screen and (max-width: 600px) {
+  .pv-locked-banner {
+    flex-direction: column;
+    gap: 8px;
+  }
+}

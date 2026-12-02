@@ -377,9 +377,19 @@
       .trim();
   }
 
+  function getStudentName() {
+    try {
+      const nick = window.AUTH_STATE && window.AUTH_STATE.user && window.AUTH_STATE.user.nickname;
+      return nick ? String(nick).trim() : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   // ① 统一文档页眉（大标题 + 副标题 + 日期/状态/签字线 + 底部 1.5pt 实黑分割线）
   function docHeader(title, subtitle, metaLine) {
     const todayStr = new Date().toLocaleDateString('zh-CN');
+    const stuName = getStudentName() || '____________';
     const out = [];
     out.push(wPara(title, {
       align: 'center', bold: true, sz: STYLE.TITLE_SZ, color: STYLE.INK, before: 0, after: 80
@@ -391,7 +401,7 @@
         out.push(wPara(subtitle, { align: 'center', sz: 19, color: '475569', before: 0, after: 45 }));
       }
     }
-    const meta = metaLine || `日期：${todayStr}     姓名：若婷     家长签字：____________`;
+    const meta = metaLine || `日期：${todayStr}     姓名：${stuName}     家长签字：____________`;
     out.push(wPara(meta, {
       align: 'center', sz: STYLE.META_SZ, color: '475569', before: 0, after: 140,
       borderBottom: STYLE.INK, borderBottomSz: 12
@@ -625,6 +635,7 @@
 
   window.SimpleDocx = {
     STYLE,
+    getStudentName,
     wRun,
     wPara,
     wTable,

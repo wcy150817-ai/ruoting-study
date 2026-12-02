@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>若婷学习闯关空间 · 五四制全科互动系统</title>
+  <title>智学空间 · 初中全科同步提分系统</title>
   <link rel="stylesheet" href="https://s4.zstatic.net/ajax/libs/KaTeX/0.16.9/katex.min.css" crossorigin="anonymous" onerror="this.href='https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css'">
   <script defer src="https://s4.zstatic.net/ajax/libs/KaTeX/0.16.9/katex.min.js" crossorigin="anonymous"></script>
   <script defer src="https://s4.zstatic.net/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js" crossorigin="anonymous"></script>
@@ -14,9 +14,9 @@
   <header class="topbar">
     <div class="topbar-row-top">
       <div class="brand" onclick="resetToDrillStart()" title="返回首页第1步">
-        <img src="/assets/study_mascot.svg" alt="若婷学习舱" class="brand-mascot-avatar" />
+        <img src="/assets/study_mascot.svg" alt="智学空间" class="brand-mascot-avatar" />
         <div class="brand-text-wrap">
-          <h1 class="brand-title">若婷学习舱</h1>
+          <h1 class="brand-title">智学空间</h1>
         </div>
       </div>
 
@@ -82,10 +82,11 @@
           <svg class="ui-svg-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
           <span class="topbar-print-label">打印</span>
         </button>
-        <button class="btn-lucky-quest" onclick="launchDaily25MinRoutine()" title="一键启动今日 25 分钟放学闭环（到期错题复盘 ➔ 初一上同步闯关 ➔ 错因打卡）">
+        <button class="btn-lucky-quest" onclick="launchDaily25MinRoutine()" title="一键启动今日 25 分钟放学闭环（到期错题复盘 ➔ 同步闯关 ➔ 错因打卡）">
           <svg class="ui-svg-icon" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
           <span>25分钟闭环</span>
         </button>
+        <div id="authUserAnchor" class="auth-user-anchor"></div>
       </div>
     </div>
   </header>
@@ -180,6 +181,7 @@
   <div id="toast" class="toast"></div>
 
   <script src="/docx_exporter.js"></script>
+  <script src="/auth_client.js"></script>
   <script src="/app.js"></script>
   <script src="/phonics.js"></script>
   <script src="/paper_generator.js"></script>

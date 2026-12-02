@@ -1,17 +1,17 @@
 // ============================================================================
-// 若婷初中四年全科智能学习辅助系统 · 前端核心引擎 (学年视角 × 学科深度 × 微观自测)
+// 智学空间 · 初中全科同步提分系统 · 前端核心引擎 (学年视角 × 学科深度 × 微观自测)
 // ============================================================================
 
-// 云端纯静态部署自适应适配层 (Cloudflare Pages / Vercel / GitHub Pages 零后端无缝运行)
+// 云端部署自适应适配层 (Vercel Serverless 账号同步 + 静态题库与本地隔离存储无缝融合)
 (function installStaticCloudAdapter() {
   if (typeof window === 'undefined' || typeof window.fetch !== 'function') return;
   const origFetch = window.fetch.bind(window);
   const host = (window.location && window.location.hostname) || '';
   let isStaticMode = Boolean(host && host !== 'localhost' && host !== '127.0.0.1');
 
-  const KP_UPDATES_KEY = 'ruoting_static_kp_updates_v1';
-  const CUSTOM_Q_KEY = 'ruoting_static_custom_questions_v1';
-  const MARKS_KEY = 'ruoting_master_compendium_marks_v1';
+  const KP_UPDATES_KEY = 'zx_static_kp_updates_v1';
+  const CUSTOM_Q_KEY = 'zx_static_custom_questions_v1';
+  const MARKS_KEY = 'ZX_MASTER_MARKS_V1';
 
   const readJsonStorage = (key, fallback) => {
     try {
@@ -24,6 +24,9 @@
   const writeJsonStorage = (key, val) => {
     try {
       localStorage.setItem(key, JSON.stringify(val));
+      if (window.AuthSync && typeof window.AuthSync.schedulePush === 'function') {
+        window.AuthSync.schedulePush();
+      }
     } catch (e) {}
   };
   const makeJsonResponse = (obj, status = 200) => {
@@ -37,6 +40,7 @@
   };
 
   let cachedStaticData = null;
+  window.__zxResetStaticDataCache = () => { cachedStaticData = null; };
   const loadAndMergeStaticData = async () => {
     if (!cachedStaticData) {
       const r = await origFetch('/data.json');
@@ -50,6 +54,10 @@
     }
     if (Array.isArray(data.knowledgePoints)) {
       data.knowledgePoints.forEach(kp => {
+        // 公开基线一律从待考察开始，再叠加当前登录账号的独立学习进度
+        if (!kp.isUnverified && kp.status && kp.status !== '🔒待精校') {
+          kp.status = '⚪待考察';
+        }
         const up = kpUpdates[kp.id];
         if (up) {
           if (up.status) kp.status = up.status;
@@ -155,7 +163,7 @@
       return makeJsonResponse({ ok: true, relPath: `本地浏览器已下载/${safeName}` });
     }
     if (urlStr.startsWith('/api/unit-checklists')) {
-      const UC_KEY = 'RUOTING_UNIT_CHECKLISTS_CUSTOM_V1';
+      const UC_KEY = 'ZX_UNIT_CHECKLISTS_CUSTOM_V1';
       let lists = readJsonStorage(UC_KEY, []);
       if (method === 'POST' && Array.isArray(bodyObj.lists)) {
         lists = bodyObj.lists;
@@ -164,7 +172,7 @@
       return makeJsonResponse({ ok: true, lists });
     }
     if (urlStr.startsWith('/api/preview-records')) {
-      const PV_KEY = 'RUOTING_PREVIEW_RECORDS_V1';
+      const PV_KEY = 'ZX_PREVIEW_RECORDS_V1';
       let records = readJsonStorage(PV_KEY, {});
       if (method === 'POST' && bodyObj.records && typeof bodyObj.records === 'object') {
         records = bodyObj.records;
@@ -180,7 +188,16 @@
 
   window.fetch = async function (input, init) {
     const urlStr = typeof input === 'string' ? input : (input && input.url) || '';
+    // 真实云端账号与同步接口始终直连后端 Vercel Serverless / 本地 server.js，绝不拦截
+    if (urlStr.startsWith('/api/auth') || urlStr.startsWith('/api/sync')) {
+      return origFetch(input, init);
+    }
     if (urlStr.startsWith('/api/')) {
+      // 当已登录云端账号或处于云端静态模式时，学习状态类接口统一走当前账号隔离存储并自动云同步
+      const useAccountStore = isStaticMode || Boolean(window.AUTH_STATE && window.AUTH_STATE.user);
+      if (useAccountStore && !urlStr.startsWith('/api/tts')) {
+        return handleStaticApi(urlStr, init);
+      }
       if (isStaticMode) {
         return handleStaticApi(urlStr, init);
       }
@@ -226,7 +243,7 @@
 
 const SAVED_DEFAULT_SEMESTER = (() => {
   try {
-    const saved = localStorage.getItem('RUOTING_SELECTED_SEMESTER_V1');
+    const saved = localStorage.getItem('ZX_SELECTED_SEMESTER_V1');
     if (saved && saved !== 'ALL') return saved;
   } catch (e) {}
   return '初一上';
@@ -235,15 +252,15 @@ const SAVED_DEFAULT_SEMESTER = (() => {
 function persistSelectedSemester(semCode) {
   if (!semCode || semCode === 'ALL') return;
   try {
-    localStorage.setItem('RUOTING_SELECTED_SEMESTER_V1', semCode);
+    localStorage.setItem('ZX_SELECTED_SEMESTER_V1', semCode);
   } catch (e) {}
 }
 
 // ----------------------------------------------------------------------------
 // 闯关题量可调 + 答题历史（防止同一单元翻来覆去只出那几道题）
 // ----------------------------------------------------------------------------
-const QUIZ_BATCH_STORAGE_KEY = 'RUOTING_QUIZ_BATCH_SIZE_V1';
-const QUESTION_HISTORY_KEY = 'RUOTING_QUESTION_HISTORY_V1';
+const QUIZ_BATCH_STORAGE_KEY = 'ZX_QUIZ_BATCH_SIZE_V1';
+const QUESTION_HISTORY_KEY = 'ZX_QUESTION_HISTORY_V1';
 const QUIZ_BATCH_PRESETS = [5, 10, 15, 20, 30, 50];
 const QUIZ_BATCH_MIN = 3;
 const QUIZ_BATCH_MAX = 100;
@@ -297,8 +314,14 @@ let STATE = {
   dailyStats: {
     goal: 5,
     completedToday: 0,
-    streakDays: 3
+    streakDays: 0
   },
+  mistakeRecords: (() => {
+    try {
+      const arr = JSON.parse(localStorage.getItem('zx_mistake_records_v1') || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) { return []; }
+  })(),
   mesoFilter: {
     subject: '数学',
     semester: SAVED_DEFAULT_SEMESTER,
@@ -364,24 +387,24 @@ let STATE = {
     timerHandle: null
   }
 };
+window.STATE = STATE;
 
-// 六维错因与做题习惯基因库（基于25张实测照片深度提炼 + 跨科通用模型）
+// 六维错因与做题习惯基因库（跨科通用审题与防错铁律模型）
 const HABIT_GENES = [
   {
     id: 'G2_SIGN_OP',
     name: '🔢 运算律与正负符号定则',
     score: 55,
-    level: '🔴 头号重灾区',
+    level: '🔴 高频失分区',
     color: '#ef4444',
     triggers: 16,
     rule: '“异号相加先定号再大减小；除号变乘整数必翻身(÷9→×1/9)；负号在门前打包带进门”',
-    desc: '多步混合运算算到后半程易出现：①把异号相加算成绝对值相加(-12.6+5.7=18.3)；②除以整数变乘号忘取倒数(18÷(-6)写成-18×6)；③括号前是-24去括号后两项漏变号。',
+    desc: '多步混合运算算到后半程极易出现：①把异号相加算成绝对值相加(-12.6+5.7=18.3)；②除以整数变乘号忘取倒数(18÷(-6)写成-18×6)；③括号前是-24去括号后两项漏变号。',
     evidence: [
-      { source: '学情调研 16(1)', detail: '-12.6 + 5.7 算成 18.3（异号相加当成绝对值相加且丢负号，扣5分）', kp: '第二章：有理数加减法法则与增减变化应用题模型', photo: '微信图片_20261017191559_1333_188.jpg' },
-      { source: '学情调研 18(1)', detail: '-1 + (-2) + 8 算到最后一步 -3 + 8 写成 -5（异号加法符号定反，扣3分）', kp: '第二章：有理数混合运算与运算律巧算陷阱', photo: '微信图片_20261017191559_1333_188.jpg' },
-      { source: '随堂小测 1314 第5/11题', detail: '把 18÷(-6) 写成 -18×6=-108；把 -24×(2/3+3/4-1/12) 展开成 -16+18-2（后两项漏乘负号）', kp: '第二章：有理数乘除法与分配律正逆巧算陷阱', photo: '微信图片_20261017190953_1314_188.jpg' },
-      { source: '综合卷 1331 第14(4)题', detail: '计算 (-27又9/11)÷9 时，直接写成 (-27又9/11)×9 = -2754/11（除变乘未取倒数 1/9）', kp: '第二章：有理数乘除法与分配律正逆巧算陷阱', photo: '微信图片_20261017191557_1331_188.jpg' },
-      { source: '乘法运算律 1329 第4(3)题', detail: '7×(-1+3/14) 一错算成 -17/14，红笔二次订正又把负号弄丢算成 +11/2', kp: '第二章：有理数加减法法则与增减变化应用题模型', photo: '微信图片_20261017191555_1329_188.jpg' }
+      { source: '有理数加减高频错例', detail: '-12.6 + 5.7 误算成 18.3（把异号相加当成绝对值相加且丢了负号）', kp: '第二章：有理数加减法法则与增减变化应用题模型' },
+      { source: '混合运算收尾高频错例', detail: '-1 + (-2) + 8 算到最后一步 -3 + 8 误写成 -5（异号加法符号定反）', kp: '第二章：有理数混合运算与运算律巧算陷阱' },
+      { source: '乘除与去括号高频错例', detail: '把 18÷(-6) 写成 -18×6=-108；把 -24×(2/3+3/4-1/12) 展开成 -16+18-2（后两项漏乘负号）', kp: '第二章：有理数乘除法与分配律正逆巧算陷阱' },
+      { source: '带分数除法高频错例', detail: '计算 (-27又9/11)÷9 时，直接写成 (-27又9/11)×9（除变乘未取倒数 1/9）', kp: '第二章：有理数乘除法与分配律正逆巧算陷阱' }
     ]
   },
   {
@@ -394,10 +417,10 @@ const HABIT_GENES = [
     rule: '“乘法有分配，除法无分配；底数连乘是乘方，绝非底数乘指数；负整数绝不是负分数”',
     desc: '对核心概念的边界存在误区：①生造“除法左分配律”a÷(b+c)=a÷b+a÷c；②误认“乘除结合律”a÷b×c=a÷(b×c)；③把乘方 a^n 当成 a×n；④两个负数比大小按正数直觉全填 <。',
     evidence: [
-      { source: '综合卷 1331 第9题', detail: '计算 24÷(1/2-1/3-1/4) 时把写对的通分涂掉，拆成 24÷(1/2)+24÷(-1/3)+24÷(-1/4)=-120（正解 -288）', kp: '第二章：有理数乘除法与分配律正逆巧算陷阱', photo: '微信图片_20261017191557_1331_188.jpg' },
-      { source: '混合运算 1327 底部诊断题', detail: '题目问 15÷(-3/4)×(-4) = 15÷[(-3/4)×(-4)] = 5 是否正确，直接答“正确”（正解 80）', kp: '第二章：有理数混合运算与运算律巧算陷阱', photo: '微信图片_20261017191553_1327_188.jpg' },
-      { source: '混合运算 1327 第5(3)题 & 调研第3题', detail: '把 (-4)^3 算成 -12；误以为 (-1)^2024 与 -1^2024 相等', kp: '第二章：有理数乘方的符号陷阱', photo: '微信图片_20261017191553_1327_188.jpg' },
-      { source: '学情调研 第14/19题 & 1329第5题', detail: '把负整数 -2 塞进负分数集合；找比 -3.5 大的整数漏掉 -3；4道负数比大小全填 < 错3道', kp: '第二章：有理数分类与数轴相反数绝对值比大小', photo: '微信图片_20261017191555_1329_188.jpg' }
+      { source: '除法无分配律警示', detail: '计算 24÷(1/2-1/3-1/4) 时误拆成 24÷(1/2)+24÷(-1/3)+24÷(-1/4)=-120（正解应先通分得 -288）', kp: '第二章：有理数乘除法与分配律正逆巧算陷阱' },
+      { source: '同级运算顺序警示', detail: '15÷(-3/4)×(-4) 绝不能先算后面的乘法写成 15÷[(-3/4)×(-4)]（正解从左到右得 80）', kp: '第二章：有理数混合运算与运算律巧算陷阱' },
+      { source: '乘方意义与括号警示', detail: '把 (-4)^3 误算成 -12（应为 -64）；误以为 (-1)^2024 与 -1^2024 相等', kp: '第二章：有理数乘方的符号陷阱' },
+      { source: '有理数分类与比大小', detail: '把负整数 -2 塞进负分数集合；找比 -3.5 大的整数漏掉 -3；负数比大小忘掉“绝对值大的反而小”', kp: '第二章：有理数分类与数轴相反数绝对值比大小' }
     ]
   },
   {
@@ -408,11 +431,11 @@ const HABIT_GENES = [
     color: '#d97706',
     triggers: 6,
     rule: '“多数据先在底下标序号①②③④防漏换行；圈画关键字绝不压数字与逗号”',
-    desc: '审题时有圈画关键词的好习惯，但存在：①漏看刚好换行印在下一行开头的数据；②自己画铅笔圈把原题数字和逗号看成小数；③把“绝对值”看成“倒数”或漏写连接号 <。',
+    desc: '审题时容易出现视觉遗漏：①漏看刚好换行印在下一行开头的数据；②圈画记号压住原题数字或逗号看成小数点；③把“绝对值”看成“倒数”或漏写题干要求的不等号 <。',
     evidence: [
-      { source: '《中秋作业》1320 第19题', detail: '7段行程最后一个 -7 刚好印在下一行开头，审题漏看 -7 导致(1)(2)(3)三问全错', kp: '第二章：有理数加减法法则与增减变化应用题模型', photo: '微信图片_20261017191547_1320_188.jpg' },
-      { source: '《中秋作业》1322 第15题', detail: '自己在原题“-3,”上画铅笔圈做标记，结果把铅笔圈和逗号看成“-3.1”，还在非负数集写了“+3.1”', kp: '第二章：有理数分类与数轴相反数绝对值比大小', photo: '微信图片_20261017191549_1322_188.jpg' },
-      { source: '学情调研 第8题 & 第20(2)题', detail: '第8题问“-2026的绝对值”秒选成 C(1/2026)；第20(2)题排好序却把 < 号全写成逗号', kp: '第二章：有理数分类与数轴相反数绝对值比大小', photo: '微信图片_20261017191559_1333_188.jpg' }
+      { source: '多数据换行防漏', detail: '行程/增减表多个数据跨行排版时，极易漏看下一行开头的数字导致整题串错', kp: '第二章：有理数加减法法则与增减变化应用题模型' },
+      { source: '卷面圈画规范', detail: '在原题“-3,”上画圈做标记时压住逗号易误看成小数“-3.1”，圈画应在题干关键词下方画横线', kp: '第二章：有理数分类与数轴相反数绝对值比大小' },
+      { source: '概念关键词与符号要求', detail: '看清求“绝对值”还是“倒数”；看清题干要求“用 < 号连接”而不是逗号分隔', kp: '第二章：有理数分类与数轴相反数绝对值比大小' }
     ]
   },
   {
@@ -423,246 +446,96 @@ const HABIT_GENES = [
     color: '#d97706',
     triggers: 6,
     rule: '“脱式每写一行上下照镜子防丢项/丢指数；填表算完末格必与总和双向核对”',
-    desc: '脱式步骤非常工整，但在跨行抄写时容易把上一行末尾的乘数或指数掉在半路，或填表题一格算错引发后面集体串行。',
+    desc: '脱式计算跨行抄写时容易把上一行末尾的乘数、符号或指数掉在半路，或填表递推题一格算错引发后面集体串行。',
     evidence: [
-      { source: '学情调研 18(2) & 活页纸 1313 第④题', detail: '调研18(2)倒数第二行写着 (-16/3)×9，下一行直接漏掉 ×9；活页纸第④题跨行把 (-1/2)^3 的指数 3 漏掉', kp: '第二章：有理数混合运算与运算律巧算陷阱', photo: '微信图片_20261017190939_1313_188.jpg' },
-      { source: '学历案 1326 流花河水位表', detail: '周三算错一位(34.06算成34.09)，导致周四至周日连续串行，且未与上一问算出的周日 34m 核对', kp: '第二章：有理数加减法法则与增减变化应用题模型', photo: '微信图片_20261017191552_1326_188.jpg' }
+      { source: '脱式跨行上下核对', detail: '长算式换行时易漏抄末尾乘数（如 ×(-9)）或把 (-1/2)^3 的指数 3 抄丢，每写一行必须上下对照项数', kp: '第二章：有理数混合运算与运算律巧算陷阱' },
+      { source: '递推填表双向验算', detail: '逐日水位/人数递推填表题，算完最后一格必须用“初值 + 全部增减总和”交叉验算', kp: '第二章：有理数加减法法则与增减变化应用题模型' }
     ]
   },
   {
     id: 'G5_CONFIDENCE',
     name: '💓 考场自信定力与二刷纠错力',
     score: 78,
-    level: '🟢 优势与短板并存',
+    level: '🟢 考场心态护盾',
     color: '#2563eb',
     triggers: 3,
-    rule: '“保留极优秀的二刷有据自查习惯；但若无确凿算式依据，绝不凭感觉把第一遍对的涂改成错的！”',
-    desc: '极其难得地具备主动“二刷自查”品质（《中秋作业》自己救回8道题），但同时有3次因为不自信，把第一遍算对的答案涂掉改成了错的！',
+    rule: '“坚持二刷有据自查习惯；若无确凿算式依据，绝不凭感觉把第一遍对的涂改成错的！”',
+    desc: '养成考完二刷自查的好习惯，但修改答案必须有完整验算依据，切忌没有重新推导就盲目涂改第一遍的正确思路。',
     evidence: [
-      { source: '乘法运算律 1329 第2(1)题', detail: '|a|=3, |b|=5 求 a-b 最大值，第一遍写对了 8，后怀疑自己涂掉改成了 2', kp: '第二章：数轴与绝对值动点最值模型', photo: '微信图片_20261017191555_1329_188.jpg' },
-      { source: '综合卷 1331 第9题 & 第14题', detail: '第14题把算对的 +1.4 涂掉改成 +(-1.4)；第9题把写对的通分涂掉改成除法分配律', kp: '第二章：有理数混合运算与运算律巧算陷阱', photo: '微信图片_20261017191557_1331_188.jpg' },
-      { source: '🌟《中秋作业》1320~1322 二刷闪光点', detail: '主动二刷检查，自己发现第18题漏加9月30日基数1.2万人，耐心重写7天算式救回8道题！', kp: '第二章：有理数加减法法则与增减变化应用题模型', photo: '微信图片_20261017191547_1320_188.jpg' }
+      { source: '分类讨论验算定力', detail: '已知 |a|=3, |b|=5 求 a-b 最大值时，列出四组完整情况确认最大值为 8，不凭感觉盲目修改', kp: '第二章：数轴与绝对值动点最值模型' },
+      { source: '有据二刷复查法', detail: '二刷检查重点核对三项：符号是否变反、题干基准值是否漏加、单位与格式是否按要求作答', kp: '第二章：有理数加减法法则与增减变化应用题模型' }
     ]
   },
   {
     id: 'G6_MODEL',
     name: '⚡ 巧算意识与压轴规律建模',
     score: 85,
-    level: '🟢 潜力突出项',
+    level: '🟢 拔高提分工具',
     color: '#16a34a',
     triggers: 4,
     rule: '“带分拆成整加分，相同因数提出来；两站之间段内平，三站设在正中央(奇点偶段法)”',
-    desc: '周期规律（圆在数轴滚动2024）、数轴折叠中点（-2029）、限流分段计费建模能力极强！仅需补充带分数拆项巧算、逆用分配律提公因式及绝对值“奇点偶段法”三大工具。',
+    desc: '掌握周期规律、数轴折叠中点、限流分段计费、带分数拆项巧算、逆用分配律提公因式及绝对值“奇点偶段法”等核心压轴建模工具。',
     evidence: [
-      { source: '🌟学情调研 第10题、第21题 & 1323第10题', detail: '圆滚动周期题、数轴对折题、国庆每日8万人限流门票收入大题全部满分攻克！', kp: '第二章：数轴与绝对值动点最值模型', photo: '微信图片_20261017191558_1332_188.jpg' },
-      { source: '学情调研 第22(3)题（奇点偶段法待补）', detail: '求 |x+2|+|x+6|+|x-1| 最小值，盲代 x=0 得 9（掌握“奇点取中 x=-2 得 7”即可秒杀）', kp: '第二章：数轴与绝对值动点最值模型', photo: '微信图片_20261017191558_1332_188.jpg' }
+      { source: '数轴周期与限流建模', detail: '圆滚动周期题先算总步长再除以周期取余数；限流应用题注意每日上限截断条件', kp: '第二章：数轴与绝对值动点最值模型' },
+      { source: '绝对值和最值（奇点偶段法）', detail: '求 |x+2|+|x+6|+|x-1| 最小值，三零点 -6, -2, 1 按序排取中间点 x=-2 得最小值 7', kp: '第二章：数轴与绝对值动点最值模型' }
     ]
   }
 ];
 
-// 《2026初一数学学情调研》(82/120分) 22道题全卷逐题还原数据
-const EXAM_22_QUESTIONS = [
-  { q: '1', type: '选择题(3分)', stem: '在 -5, 1/2, -1, 0 这四个数中，最小的数是（ ）', student: 'A (-5)', correct: 'A (-5)', score: 3, max: 3, status: 'right', gene: '', kp: '第二章：有理数分类与数轴相反数绝对值比大小', analysis: '负数小于0和正数，|-5|>|-1|，故 -5 最小。' },
-  { q: '2', type: '选择题(3分)', stem: '如图，数轴上表示数 1 的点是（ ）[M:-2, N:-1, P:1, Q:3]', student: 'C (P)', correct: 'C (P)', score: 3, max: 3, status: 'right', gene: '', kp: '第二章：有理数分类与数轴相反数绝对值比大小', analysis: '数轴读点基础题，准确无误。' },
-  { q: '3', type: '选择题(3分)', stem: '下列几组数中，相等的是（ ） A.2³和3² B.(-2)²和-2² C.(-1)²⁰²⁴和-1²⁰²⁴ D.+(-5)和-|-5|', student: 'C ❌', correct: 'D', score: 0, max: 3, status: 'wrong', gene: 'G1_CONCEPT', kp: '第二章：有理数乘方的符号陷阱', analysis: '【乘方底数符号陷阱】(-1)²⁰²⁴ = 1，而 -1²⁰²⁴ = -1，互为相反数；D选项均为 -5。' },
-  { q: '4', type: '选择题(3分)', stem: '精密零件直径要求标注为“40±0.05mm”，下列不合格的是（ ） A.40 B.39.95 C.40.15 D.40.02', student: 'B ❌', correct: 'C', score: 0, max: 3, status: 'wrong', gene: 'G1_CONCEPT', kp: '第二章：有理数加减法法则与增减变化应用题模型', analysis: '合格范围是 [39.95, 40.05]，B是合格下限临界值，C(40.15 > 40.05)超出上限不合格。' },
-  { q: '5', type: '选择题(3分)', stem: '有理数 a, b 在数轴上位置如图 (b < -1 < 0 < a < 1)，正确的是（ ）', student: 'A (a+b<0)', correct: 'A (a+b<0)', score: 3, max: 3, status: 'right', gene: '', kp: '第二章：有理数分类与数轴相反数绝对值比大小', analysis: '异号两数相加取绝对值较大数的符号，|b|>|a| 且 b<0，故 a+b<0。' },
-  { q: '6', type: '选择题(3分)', stem: '规定向东走200米记作+200m，四位同学记录 A.+300m B.-400m C.+500m D.-600m，谁离学校最远？', student: 'B ❌', correct: 'D', score: 0, max: 3, status: 'wrong', gene: 'G1_CONCEPT', kp: '第二章：有理数分类与数轴相反数绝对值比大小', analysis: '“离学校多远”看的是距离（即绝对值），|-600m| = 600m 最大。' },
-  { q: '7', type: '选择题(3分)', stem: '下列式子可读作“负1，负3，正6，负8的和”的是（ ）', student: 'B (-1-3+6-8)', correct: 'B', score: 3, max: 3, status: 'right', gene: '', kp: '第二章：有理数加减法法则与增减变化应用题模型', analysis: '代数和省略加号与括号的读法完全掌握。' },
-  { q: '8', type: '选择题(3分)', stem: '-2026 的绝对值是（ ） A.2026 B.-2026 C.1/2026 D.-1/2026', student: 'C ❌', correct: 'A', score: 0, max: 3, status: 'wrong', gene: 'G3_VISION', kp: '第二章：有理数分类与数轴相反数绝对值比大小', analysis: '【审题跳字】把“绝对值”看成了“倒数的绝对值”，白白丢掉送分题。' },
-  { q: '9', type: '选择题(3分)', stem: '数轴上 a < 0 < b 且 |a| < |b|，把 a, -a, b, -b 按从小到大排列正确的是（ ）', student: 'D ❌', correct: 'C (-b<a<-a<b)', score: 0, max: 3, status: 'wrong', gene: 'G1_CONCEPT', kp: '第二章：有理数分类与数轴相反数绝对值比大小', analysis: '未在数轴上标出相反数 -a, -b 的对称点就凭直觉选D(-b<b<-a<a)，连正数 b > 负数 a 都排反了。' },
-  { q: '10', type: '选择题(3分·压轴)', stem: '圆周长4个单位四等分标0,1,2,3，数字0与数轴-1重合，向右滚动，数轴2024与圆周哪个数字重合？', student: 'B (1) 🌟', correct: 'B (1)', score: 3, max: 3, status: 'highlight', gene: 'G6_MODEL', kp: '第二章：数轴与绝对值动点最值模型', analysis: '🌟【压轴闪光点】从 -1 到 2024 共走 2025 个单位，2025 ÷ 4 = 506 余 1，精准选出 1！' },
-  { q: '11', type: '填空题(4分)', stem: '向东走10米记作+10米，向西走10米可记作 ____ 米', student: '-10', correct: '-10', score: 4, max: 4, status: 'right', gene: '', kp: '第二章：有理数分类与数轴相反数绝对值比大小', analysis: '正负数相反意义掌握扎实。' },
-  { q: '12', type: '填空题(4分)', stem: '比 2 小 5 的数是 ____', student: '-3', correct: '-3', score: 4, max: 4, status: 'right', gene: '', kp: '第二章：有理数加减法法则与增减变化应用题模型', analysis: '2 - 5 = -3 正确。' },
-  { q: '13', type: '填空题(4分)', stem: '在 -6, -3, -2, 1, 6 五个数中任取两数相乘，最大乘积等于 ____', student: '18', correct: '18', score: 4, max: 4, status: 'right', gene: '', kp: '第二章：有理数乘除法与分配律正逆巧算陷阱', analysis: '同号得正，(-6)×(-3) = 18 考虑到了两负数相乘，非常棒！' },
-  { q: '14', type: '填空题(4分)', stem: '比 -3又1/2 大而比 2又1/3 小的所有整数的和为 ____', student: '-2 ❌ (原卷草稿写: -2,-1,0,1)', correct: '-3', score: 0, max: 4, status: 'wrong', gene: 'G1_CONCEPT', kp: '第二章：有理数分类与数轴相反数绝对值比大小', analysis: '【原卷草稿破案】在试卷第14题上方手写列举了“-2, -1, 0, 1”，找比 -3.5 大的整数时漏掉了 -3！' },
-  { q: '15', type: '填空题(4分)', stem: '已知 |a+2026| + |b-2027| = 0，则 a - b = ____', student: '1 ❌ (考后红笔订正为 -4053)', correct: '-4053', score: 0, max: 4, status: 'wrong', gene: 'G2_SIGN_OP', kp: '第二章：有理数分类与数轴相反数绝对值比大小', analysis: '由 0+0=0 模型得 a = -2026, b = 2027，故 a-b = -2026-2027 = -4053。考场上把 a 当成 +2026 且减法符号算反。' },
-  { q: '16(1)', type: '解答题(5分)', stem: '计算：-4.2 + 5.7 - 8.4 + 10', student: '=-12.6+5.7+10 = 18.3+10 = 28.3 ❌', correct: '3.1', score: 0, max: 5, status: 'wrong', gene: 'G2_SIGN_OP', kp: '第二章：有理数加减法法则与增减变化应用题模型', analysis: '前两步算得 -12.6 完全正确，但第三步算 -12.6 + 5.7 时把异号相加算成了 12.6+5.7=18.3 且丢了负号！' },
-  { q: '16(2)', type: '解答题(5分)', stem: '计算：(-45) + (+88) + 65 + (-17)', student: '=[(65-45)]+[(88-17)] = 20+71 = 91', correct: '91', score: 5, max: 5, status: 'right', gene: '', kp: '第二章：有理数加减法法则与增减变化应用题模型', analysis: '分组结合计算完全正确。' },
-  { q: '17(1)(2)', type: '解答题(10分)', stem: '(1) (2/3 - 11/12 + 4/15)×(-60) ； (2) (-1/12) ÷ (1/3 - 5/6)', student: '(1) -1 ； (2) 1/6', correct: '(1) -1 ； (2) 1/6', score: 10, max: 10, status: 'right', gene: '', kp: '第二章：有理数乘除法与分配律正逆巧算陷阱', analysis: '乘法分配律与分数通分除法两道题全部满分拿下！' },
-  { q: '18(1)', type: '解答题(5分)', stem: '计算：-1⁴ + (-1/3)÷(1/6) - (-2)³', student: '=-1+(-2)+8 = -5 ❌', correct: '5', score: 2, max: 5, status: 'wrong', gene: 'G2_SIGN_OP', kp: '第二章：有理数混合运算与运算律巧算陷阱', analysis: '最难的 -1⁴=-1 和 -(-2)³=+8 全对，最后一步 -3+8 竟然写成 -5！' },
-  { q: '18(2)', type: '解答题(5分)', stem: '计算：-1⁴ + [(-4又2/3)÷(-2)² + |0.5-1|] ÷ (-1/3²)', student: '=-1+(-16/3)×9 = -1+(-16/3) = -19/3 ❌', correct: '5', score: 1, max: 5, status: 'wrong', gene: 'G4_STEP', kp: '第二章：有理数混合运算与运算律巧算陷阱', analysis: '连犯3错：① ÷(-1/9) 漏了负号写成 ×9；② -7/6+0.5 算成 -16/3；③ 倒数第二行写着 ×9，最后一行直接把 ×9 漏掉不乘了！' },
-  { q: '19', type: '解答题(10分)', stem: '把 -2, -1/2, 5.2, 0, 2/3, 1又1/8, -5/3, 2022, -0.3 填入4个集合（整数、正数、负分数、非负有理数）', student: '前3个全对；负分数集写 {-2, -1/2, -0.3} ❌', correct: '负分数集 {-1/2, -5/3, -0.3}', score: 8, max: 10, status: 'wrong', gene: 'G1_CONCEPT', kp: '第二章：有理数分类与数轴相反数绝对值比大小', analysis: '把负整数 -2 误塞进负分数集合，同时漏抄了真正的负分数 -5/3。' },
-  { q: '20', type: '解答题(10分)', stem: '(1)写出数轴A,B,C,D各数；(2)画数轴表示8个数并用“<”连接', student: '数轴与顺序全对，但把“<”写成了逗号“,” ⚠️', correct: '-5 < -4 < -3 < -3/2 < 0 < 3/2 < 3 < 5', score: 9, max: 10, status: 'wrong', gene: 'G3_VISION', kp: '第二章：有理数分类与数轴相反数绝对值比大小', analysis: '数轴三要素和标点非常标准，唯独漏看题干“用 < 号连接”，写了逗号扣1分。' },
-  { q: '21', type: '解答题(10分·应用)', stem: '国庆8天海滨度假区游客人数变化表，每日限流8万人，每位40元，求(1)10月2日人数(2)最多比最少多几万(3)8天总收入', student: '(1)7.2万 (2)7.1万 (3)16120000元 🌟', correct: '7.2万；7.1万；1612万元', score: 10, max: 10, status: 'highlight', gene: 'G6_MODEL', kp: '第二章：有理数加减法法则与增减变化应用题模型', analysis: '🌟【满分亮点】逐行递推算出每天人数，且敏锐注意到“每日限流8万人”把8.4万和8.7万截断为8万！' },
-  { q: '22', type: '解答题(10分·压轴)', stem: '数轴与绝对值几何意义：(1)|x+5|=6；(2)|x+3|+|x-1|最小整数解与差的最大值；(3)|x+2|+|x+6|+|x-1|最小值；(4)菜鸟驿站选址最低运费', student: '(1)1[漏-11] (2)4[漏填整数] (3)x=0,9[错] (4)在B或C点,12000元 🌟', correct: '(1)1或-11 (2)-3,-2,-1,0,1; 4 (3)x=-2,最小7 (4)B,C之间,12元/12000元', score: 5, max: 10, status: 'wrong', gene: 'G6_MODEL', kp: '第二章：数轴与绝对值动点最值模型', analysis: '第(4)问通过枚举找到B或C点12000元非常棒！但第(1)问漏解-11，第(3)问不会“奇点取中法(x=-2得7)”。' }
-];
-
-// 25张照片的8大档案分组元数据
-const PHOTO_ARCHIVES = [
-  {
-    groupTitle: '档案 1：《2026初一数学学情调研》答题卡(82/120分) + 4页原卷',
-    badge: '🏆 阶段大考 · 82/120分',
-    badgeClass: 'status-red',
-    summary: '全卷22题，选择得15/30分、填空得12/20分、解答得55/70分。压轴第10题与第21题满分，失分集中于异号加减、乘方符号、数轴找整数与奇点取中法。',
-    photos: [
-      { file: '微信图片_20261017191559_1333_188.jpg', title: '答题卡 第1-2页 (总分82分)', note: '含选填作答及16~20题解答过程，可见16(1)算成18.3、18(1)算成-5、18(2)漏乘×9' },
-      { file: '微信图片_20261017191558_1332_188.jpg', title: '答题卡 第3-4页 (21-22题)', note: '第21题国庆限流应用题满分；第22题枚举算出B/C点12000元' },
-      { file: '微信图片_20261017191603_1337_188.jpg', title: '调研原卷 第1页 (选择1-9题)', note: '同 1316.jpg，署名：四班 王若婷' },
-      { file: '微信图片_20261017191602_1336_188.jpg', title: '调研原卷 第2页 (10-18题)', note: '同 1317.jpg，第14题上方有手写草稿“-2,-1,0,1”（漏掉-3的铁证）' },
-      { file: '微信图片_20261017191601_1335_188.jpg', title: '调研原卷 第3页 (19-21题)', note: '同 1318.jpg，有理数分类、数轴与国庆限流应用题题干' },
-      { file: '微信图片_20261017191600_1334_188.jpg', title: '调研原卷 第4页 (22题压轴)', note: '同 1319.jpg，数轴绝对值几何意义与菜鸟驿站选址压轴题题干' }
-    ]
-  },
-  {
-    groupTitle: '档案 2：随堂小测窄纸条（正面6道计算 + 背面有理数分类）',
-    badge: '🚨 错题重灾区 · 正面6错5',
-    badgeClass: 'status-red',
-    summary: '正面6道有理数四则运算仅第9题做对，其余5道全错！集中爆发了“同号相除忘变正”、“18÷(-6)写成-18×6”、“-24×(...)去括号后两项漏变号”三大典型病灶。',
-    photos: [
-      { file: '微信图片_20261017190953_1314_188.jpg', title: '随堂小测正面 (1,3,5,7,9,11题)', note: '第1题填-24(应为-2)；第3题填-7(应为-1)；第5题18÷(-6)写成-18×6=-108；第11题分配律漏变号' },
-      { file: '微信图片_20261017190959_1315_188.jpg', title: '随堂小测背面 (分类与探究)', note: '同 1338.jpg，非负整数0,21正确，但把带分数 -1又2/3 在分数行抄成 -2/3' }
-    ]
-  },
-  {
-    groupTitle: '档案 3：《中秋作业》4页综合卷（含极其优秀的二刷自查痕迹）',
-    badge: '🌟 二刷救回8题 · 留7处错因',
-    badgeClass: 'status-yellow',
-    summary: '孩子做完第一遍后主动用深色笔进行了二次检查，自己救回了8道初做错题！但暴露了第9题草稿把乘方当乘法、第15题画圈把“-3,”看成“-3.1”、第19题漏看换行“-7”等细节问题。',
-    photos: [
-      { file: '微信图片_20261017191548_1321_188.jpg', title: '《中秋作业》第1-2页', note: '二刷自查改对了第4,6,7,8,11,14,16(1)题；第16(2)题算 -1-4=3 导致最小值求错' },
-      { file: '微信图片_20261017191549_1322_188.jpg', title: '《中秋作业》第3页', note: '第15题自己在“-3,”上画圈导致看成“-3.1”；第18(2)题 |a+b|=a+b 漏掉 a=5,b=-3 的解' },
-      { file: '微信图片_20261017191547_1320_188.jpg', title: '《中秋作业》第4页', note: '第17(4)(6)乘除顺序与倒数错；第18(3)补写2.7后漏加；第19题漏看换行“-7”致三问全错' }
-    ]
-  },
-  {
-    groupTitle: '档案 4：有理数的混合运算 1（作业 + 学历案 + 第5-6页综合卷）',
-    badge: '⚠️ 概念雷区 · 除法分配律',
-    badgeClass: 'status-red',
-    summary: '在综合卷第9题把原本写对的通分涂掉，生造了“除法左分配律”；在作业底部改错题误以为乘除混合可以先算后面的乘法；在 (-4)^3 中算成了 -12。',
-    photos: [
-      { file: '微信图片_20261017191557_1331_188.jpg', title: '混合运算综合卷 (第5-6页)', note: '第9题生造除法分配律算得-120(应为-288)；第14题把+1.4涂改成-1.4；第14(4)把÷9写成×9' },
-      { file: '微信图片_20261017191553_1327_188.jpg', title: '作业：有理数的混合运算 1', note: '第3,4题把(-1)^2算成-1；第5(3)把(-4)^3算成-12；底部诊断题误判“除法结合律”正确' },
-      { file: '微信图片_20261017191554_1328_188.jpg', title: '学历案：有理数的混合运算 1', note: '10题对8题！仅训练(6)负负得正算反、检测右题 4/9-2 算成 5/9' },
-      { file: '微信图片_20261017190939_1313_188.jpg', title: '活页纸手写 4道混合运算', note: '①②③全对；第④题跨行抄写把 (-1/2)^3 的指数 3 漏掉算成 -1/2' }
-    ]
-  },
-  {
-    groupTitle: '档案 5：有理数的乘法运算律（作业 + 学历案）',
-    badge: '📋 课堂笔记规范 · 负数比大小错',
-    badgeClass: 'status-yellow',
-    summary: '学历案上红笔课堂笔记极规范，基础分配律全对；但作业中把算对的最大值 8 涂改成 2，7×(-1+3/14) 连错两次，滚动复习4道负数比大小错3道。',
-    photos: [
-      { file: '微信图片_20261017191555_1329_188.jpg', title: '作业：有理数的乘法运算律', note: '第2(1)题把8涂改成2；第4(3)题一错二错；第5题4道负数比大小全填 < 错3道' },
-      { file: '微信图片_20261017191556_1330_188.jpg', title: '学历案：有理数的乘法运算律', note: '红笔笔记很棒；典例(4) 28+27算成57且27/15未约分；当堂检测漏抄 ×1/16' }
-    ]
-  },
-  {
-    groupTitle: '档案 6：有理数加减法的应用 & 练习卷第2页（9.15作业 + 学历案 + 散页）',
-    badge: '📈 早期基础档案',
-    badgeClass: 'status-yellow',
-    baseDir: '02_数学/1017 日常做题图片',
-    summary: '练习卷第2页选填7题全对（含数轴折叠-2029）；血压题主动标五角星自我订正；流花河水位题填表因周三算错一位引发周四至周日串行。',
-    photos: [
-      { file: '微信图片_20261017191550_1323_188.jpg', title: '练习卷第2页 (选填9-15+计算16)', note: '9~15题7题全对；16(1)减负数变号错且未写完，16(3)把3又1/3抄成1又1/3' },
-      { file: '微信图片_20261017191551_1325_188.jpg', title: '作业：有理数的加减法的应用', note: '第2题把 |(-7)+(+4)| 拆成 7+4=11；第7题血压表画星号提醒自己但比大小 < 写成 >' },
-      { file: '微信图片_20261017191552_1326_188.jpg', title: '学历案：有理数加减运算的应用', note: '流花河水位题已红笔订正；填表题周三34.06算成34.09导致后面串格' }
-    ]
-  },
-  {
-    groupTitle: '档案 7（10.21 生物）：《初一生物学情调研》答题卡与试卷 + 显微镜实验报告单与复习默写',
-    badge: '🧬 生物 6 张 · 非选择38分',
-    badgeClass: 'status-yellow',
-    baseDir: '07_生物/1021 日常做题图片',
-    summary: '已归入 07_生物/1021 日常做题图片/。涵盖期中复习背诵默写单、显微镜实验报告单（已红笔补记★往哪偏往哪移）及初一生物学情调研答题卡与试卷。',
-    photos: [
-      { file: '微信图片_20261021191828_1365_188.jpg', title: '生物期中复习知识点默写 (第1~2页)', note: '生物的共同特征与观察周边环境中的生物，手写默写扎实质感好' },
-      { file: '微信图片_20261021191830_1366_188.jpg', title: '显微镜实验报告单 (六4班 王若婷)', note: '把物像移到中央误写成“往相反方向移动”，需牢记“像偏哪往哪移”' },
-      { file: '微信图片_20261021191833_1367_188.jpg', title: '光学显微镜复习默写单 (第5~6页)', note: '左上角主动红星补记“★往哪偏往哪移”，部件功能记忆清晰' },
-      { file: '微信图片_20261021191835_1368_188.jpg', title: '初一生物学情调研 答题卡 (非选择38分)', note: '28(4)变异曾误写为遗传后订正；28(6)结构漏写；29(4)归纳推理错' },
-      { file: '微信图片_20261021191837_1369_188.jpg', title: '初一生物学情调研 试卷第3~4页', note: '显微镜“马”字倒像、黑藻胞质环流方向、鼠妇对照实验题干' },
-      { file: '微信图片_20261021191838_1370_188.jpg', title: '初一生物学情调研 试卷第1~2页', note: '第1~18题选择题，第2、7、14、15、18题有订正标记' }
-    ]
-  },
-  {
-    groupTitle: '档案 8（10.21 英语）：《预备单元与Unit 1》单词听写(4分)、二默(54分)与周测卷',
-    badge: '🔤 英语 10 张 · 急需听写突破',
-    badgeClass: 'status-red',
-    baseDir: '03_英语/1021 日常做题图片',
-    summary: '已归入 03_英语/1021 日常做题图片/。阅读对话基础尚可，但手写听写(4分)与二默(54分)暴露自然拼读音形对应薄弱（schoolbag, pencil, white, blue, colour, where, grade, favorite 等拼写字母颠倒）。',
-    photos: [
-      { file: '微信图片_20261021191839_1371_188.jpg', title: 'Bridging Unit 2 复习 & 基础知识', note: '句型转换、完形填空与 My room 书面表达' },
-      { file: '微信图片_20261021191842_1372_188.jpg', title: 'Bridging Unit 2 Over to you 练习卷', note: 'Where错拼为Whrer；出现 I keep am tidy、are is under 语法混搭' },
-      { file: '微信图片_20261021191845_1373_188.jpg', title: 'Bridging Unit 2 单词默写单 (一默)', note: 'tidy→tiey, schoolbag→schloobag, pencil→penit, blue→bule, white→wite' },
-      { file: '微信图片_20261021191847_1374_188.jpg', title: 'Bridging Unit 2 单词默写单 (二默·54分)', note: '订正对了 keep/blue/some，但 schoolbag/pencil/white/colour/chair 仍错' },
-      { file: '微信图片_20261021191850_1375_188.jpg', title: '9.19 英语周末作业 (Homework)', note: '音标拼读写词与阅读理解表达' },
-      { file: '微信图片_20261021191853_1376_188.jpg', title: 'Bridging Unit 2 Section A 预习过关单', note: '文具与颜色词汇及询问物品颜色对话' },
-      { file: '微信图片_20261021191854_1377_188.jpg', title: '9.23 初一英语周测卷 (满分100分)', note: '字母左邻右舍、/θ/与/ð/辨音、补全对话与完形填空' },
-      { file: '微信图片_20261021191857_1378_188.jpg', title: 'Bridging Unit 1 基础知识 & 复习卷', note: '26字母音素归类与介绍自己及朋友 Wang Yaming 作文' },
-      { file: '微信图片_20261021191900_1379_188.jpg', title: '初一英语周测 · Unit 2 综合测试', note: '名词复数规则变化与句型转换' },
-      { file: '微信图片_20261021192205_1385_188.jpg', title: 'Unit 1 核心词汇手写听写纸 (4分)', note: 'grade→grate, year→yare, favorite→fevoret，已全部导入互动听写词库' }
-    ]
-  },
-  {
-    groupTitle: '档案 9（10.21 道法）：《初一道法学情调研》答题卡与试卷 + 第一二课小测(34/50分)与导学案',
-    badge: '⚖️ 道法 5 张 · 强化主观题术语',
-    badgeClass: 'status-yellow',
-    baseDir: '04_道法/1021 日常做题图片',
-    summary: '已归入 04_道法/1021 日常做题图片/。导学案课堂检测全对，但小测(34/50分)主观题“如何践行诚信”因未分点写教材术语得0分。',
-    photos: [
-      { file: '微信图片_20261021191903_1380_188.jpg', title: '初一道法学情调研 答题卡 (非选择38分)', note: '涵盖初中生活规划、诚信与宽容宣讲、正确认识自我三大主观题' },
-      { file: '微信图片_20261021191906_1381_188.jpg', title: '初一道法学情调研 试卷第1~2页', note: '选择题1~20题，第10、17、20题有错题订正标记' },
-      { file: '微信图片_20261021191908_1382_188.jpg', title: '道法第一二课小测试 答题卡 (34/50分)', note: '选择18/22分，非选择16/28分；第(4)问践行诚信得0分' },
-      { file: '微信图片_20261021191911_1383_188.jpg', title: '9.14 道法 3.1《宽容待人》导学案', note: '课堂选择题1~4全对(B,B,B,B)，简答题分析宽容是有原则的' },
-      { file: '微信图片_20261021191914_1384_188.jpg', title: '第一二课小测试 50分 试卷原卷', note: '适应初中生活、一诺千金诚信、评析演出服穿一次退货行为' }
-    ]
-  }
-];
-
-// 6道针对若婷真实错题定制的靶向除根重测题（在线遮挡自测）
+// 6道初中高频易错靶向除根重测题（在线遮挡自测）
 const REMEDIATION_PROBLEMS = [
   {
     id: 'R1',
-    title: '靶向第 1 题：破除“除法左分配律”伪概念（源自 1331 第 9 题原题）',
+    title: '靶向第 1 题：破除“除法左分配律”伪概念',
     targetGene: '🧠 概念本质 (G1) · 🔢 运算律 (G2)',
     kp: '第二章：有理数乘除法与分配律正逆巧算陷阱',
     question: '计算（写出规范通分步骤，严禁拆开除）：$$24 \\div \\left(\\frac{1}{2} - \\frac{1}{3} - \\frac{1}{4}\\right)$$',
-    wrongRemind: '⚠️ 若婷原错解：把写对的通分涂掉，拆成 $24\\div\\frac{1}{2} + 24\\div(-\\frac{1}{3}) + 24\\div(-\\frac{1}{4}) = -120$。',
+    wrongRemind: '⚠️ 高频错解警示：切勿误用伪除法分配律，拆成 $24\\div\\frac{1}{2} + 24\\div(-\\frac{1}{3}) + 24\\div(-\\frac{1}{4}) = -120$。',
     answer: '**标准答案：$-288$**\\n- 第一步（先通分算括号内）：原式 $= 24 \\div \\left(\\frac{6}{12} - \\frac{4}{12} - \\frac{3}{12}\\right) = 24 \\div \\left(-\\frac{1}{12}\\right)$\\n- 第二步（除变乘取倒数）：$= 24 \\times (-12) = \\mathbf{-288}$。\\n- **铁律口诀**：“乘法有分配，除法无分配！除号在括号前，必须先算括号里面！”'
   },
   {
     id: 'R2',
-    title: '靶向第 2 题：负因数在括号前的乘法分配律（源自 1314 第 11 题原题）',
+    title: '靶向第 2 题：负因数在括号前的乘法分配律',
     targetGene: '🔢 正负符号与分配律 (G2)',
     kp: '第二章：有理数乘除法与分配律正逆巧算陷阱',
     question: '计算：$$-\\frac{3}{7} \\div \\left(-\\frac{6}{7}\\right) - 24 \\times \\left(\\frac{2}{3} + \\frac{3}{4} - \\frac{1}{12}\\right)$$',
-    wrongRemind: '⚠️ 若婷原错解：把后面展开写成 $-24\\times\\frac{2}{3} + 24\\times\\frac{3}{4} - 24\\times\\frac{1}{12} = -16+18-2 = 0$（后两项漏乘负号！）。',
+    wrongRemind: '⚠️ 高频错解警示：展开括号时极易漏乘负号，错写成 $-24\\times\\frac{2}{3} + 24\\times\\frac{3}{4} - 24\\times\\frac{1}{12} = 0$。',
     answer: '**标准答案：$-31\\frac{1}{2}$（或 $-\\frac{63}{2}$）**\\n- 第一步：先把 $-24\\times(\\dots)$ 改写为 $+(-24)\\times[\\dots]$，连同负号打包带进每一项！\\n- 第二步：原式 $= +\\left(\\frac{3}{7}\\times\\frac{7}{6}\\right) + (-24)\\times\\frac{2}{3} + (-24)\\times\\frac{3}{4} + (-24)\\times\\left(-\\frac{1}{12}\\right)$\\n- 第三步：$= \\frac{1}{2} - 16 - 18 + 2 = \\frac{1}{2} - 32 = \\mathbf{-31\\frac{1}{2}}$。'
   },
   {
     id: 'R3',
-    title: '靶向第 3 题：带分数拆项除法与整数取倒数（源自 1331 第 14(4) 题原题）',
+    title: '靶向第 3 题：带分数拆项除法与整数取倒数',
     targetGene: '🔢 除变乘取倒数 (G2) · ⚡ 巧算意识 (G6)',
     kp: '第二章：有理数乘除法与分配律正逆巧算陷阱',
     question: '用简便方法计算：$$\\left(-27\\frac{9}{11}\\right) \\div 9$$',
-    wrongRemind: '⚠️ 若婷原错解：直接把 $\\div 9$ 写成了 $\\times 9$，且化假分数硬算得出 $-\\frac{2754}{11}$。',
+    wrongRemind: '⚠️ 高频错解警示：切勿把 $\\div 9$ 忘取倒数写成 $\\times 9$，也无需盲目化大分子假分数硬算。',
     answer: '**标准答案：$-3\\frac{1}{11}$**\\n- 第一步（除变乘，整数 $9$ 翻身变 $\\frac{1}{9}$）：原式 $= \\left(-27 - \\frac{9}{11}\\right) \\times \\frac{1}{9}$\\n- 第二步（分配律拆项口算）：$= -27 \\times \\frac{1}{9} - \\frac{9}{11} \\times \\frac{1}{9} = -3 - \\frac{1}{11} = \\mathbf{-3\\frac{1}{11}}$。'
   },
   {
     id: 'R4',
-    title: '靶向第 4 题：异号加减防短路与乘方符号（源自学情调研 3、16(1)、18(1)）',
+    title: '靶向第 4 题：异号加减防短路与乘方符号',
     targetGene: '🔢 异号加减定则 (G2) · 🧠 乘方符号 (G1)',
     kp: '第二章：有理数加减法法则与增减变化应用题模型',
     question: '计算：$$-1^{2024} + (-1)^{2024} - 4.2 + 5.7 - 8.4 + 10$$',
-    wrongRemind: '⚠️ 若婷原错解：误以为 $(-1)^{2024}$ 与 $-1^{2024}$ 相等；算 $-12.6 + 5.7$ 时把异号相加算成了 $12.6+5.7=18.3$。',
+    wrongRemind: '⚠️ 高频错解警示：切勿误以为 $(-1)^{2024}$ 与 $-1^{2024}$ 相等；算 $-12.6 + 5.7$ 时绝不能把异号相加算成绝对值相加 $18.3$。',
     answer: '**标准答案：$3.1$**\\n- 第一步（乘方符号）：$-1^{2024} = -1$，$(-1)^{2024} = +1$，两者相加得 $0$！\\n- 第二步（同号结合）：$[(-4.2) + (-8.4)] + (5.7 + 10) = -12.6 + 15.7$\\n- 第三步（异号相加先定正号，再拿大减小）：$= +(15.7 - 12.6) = \\mathbf{3.1}$。'
   },
   {
     id: 'R5',
-    title: '靶向第 5 题：两个负数比大小与数轴区间找整数（源自调研 14 & 1329 第 5 题）',
+    title: '靶向第 5 题：两个负数比大小与数轴区间找整数',
     targetGene: '🧠 负数比大小 (G1) · 👁️ 数轴直觉 (G3)',
     kp: '第二章：有理数分类与数轴相反数绝对值比大小',
     question: '（1）比较大小（写出通分绝对值）：$-\\frac{8}{9}$ \\_\\_\\_\\_ $-\\frac{9}{10}$ ； $-|-\\frac{3}{4}|$ \\_\\_\\_\\_ $-\\frac{4}{5}$\\n（2）比 $-3\\frac{1}{2}$ 大而比 $2\\frac{1}{3}$ 小的所有整数是\\_\\_\\_\\_\\_\\_\\_\\_\\_\\_，它们的和为\\_\\_\\_\\_。',
-    wrongRemind: '⚠️ 若婷原错解：（1）全填了 `<`；（2）在卷子上写 `-2, -1, 0, 1`，漏掉了 `-3`！',
+    wrongRemind: '⚠️ 高频错解警示：（1）负数比大小与正数相反，切勿按正数直觉填 `<`；（2）在数轴上找比 `-3.5` 大的整数时极易漏掉 `-3`！',
     answer: '**标准答案：（1）`>` ， `>` ；（2）`-3, -2, -1, 0, 1, 2` ，和为 `-3`**\\n- 解析：（1）$|-\\frac{8}{9}|=\\frac{80}{90} < |-\\frac{9}{10}|=\\frac{81}{90}$，绝对值大的反而小，故填 `>`；$-0.75 > -0.8$，故填 `>`。\\n- （2）画数轴可知 $-3$ 在 $-3.5$ 的右边，比 $-3.5$ 大，切勿漏掉 $-3$！'
   },
   {
     id: 'R6',
-    title: '靶向第 6 题：数轴绝对值几何意义“奇点偶段法”（源自学情调研 22(1)(2)(3) 原题）',
+    title: '靶向第 6 题：数轴绝对值几何意义“奇点偶段法”',
     targetGene: '⚡ 压轴模型奇点偶段法 (G6)',
     kp: '第二章：数轴与绝对值动点最值模型',
     question: '（1）若 $|x + 5| = 6$，则 $x =$ \\_\\_\\_\\_\\_\\_\\_\\_；\\n（2）当 $|x + 3| + |x - 1|$ 取最小值时，$x$ 可取的整数有\\_\\_\\_\\_\\_\\_\\_\\_\\_\\_，最小值为\\_\\_\\_\\_；\\n（3）当 $x =$ \\_\\_\\_\\_ 时，$|x + 2| + |x + 6| + |x - 1|$ 的值最小，最小值为\\_\\_\\_\\_。',
-    wrongRemind: '⚠️ 若婷原错解：（1）只写了 $1$ 漏掉 $-11$；（2）漏填整数解；（3）盲代 $x=0$ 算出 $9$。',
+    wrongRemind: '⚠️ 高频错解警示：（1）绝对值方程极易漏掉负解 $-11$；（2）忘写区间内全部整数解；（3）三个零点未排序直接盲代 $x=0$。',
     answer: '**标准答案：（1）$1$ 或 $-11$ ；（2）$-3, -2, -1, 0, 1$ ，最小值为 $4$ ；（3）$x = -2$ ，最小值为 $7$**\\n- **秒杀口诀**：“两站之间段内平（零点 $-3$ 到 $1$ 之间任意整数均可），三站设在正中央（三个零点 $-6, -2, 1$ 从小到大排，取正中间 $x = -2$ 代入得 $0 + 4 + 3 = 7$）！”'
   }
 ];
@@ -689,8 +562,7 @@ function formatSimpleMarkdown(mdText) {
     const cleanTarget = rawTarget.split('/').pop();
     const display = (label || cleanTarget).trim();
     if (/\.(pdf|doc|docx|jpg|png|mp4)$/i.test(rawTarget)) {
-      const mediaUrl = '/vault-media/' + rawTarget.split('/').map(encodeURIComponent).join('/');
-      return `<a href="${mediaUrl}" target="_blank" class="graph-nav-link" style="text-decoration:none;display:inline-flex;align-items:center;gap:4px;">📄 <span>${display}</span></a>`;
+      return `<span class="graph-nav-link" style="display:inline-flex;align-items:center;gap:4px;">📄 <span>${display}</span></span>`;
     }
     return `<span class="graph-nav-link" onclick="openKnowledgePointByTitle('${cleanTarget.replace(/'/g, "\\'")}')">🔗 ${display}</span>`;
   });
@@ -950,7 +822,7 @@ function getActiveSubjectNamesForStage(stageCode = STATE.stageFocus) {
 
 // 淄博五四学制 8 个精准学期 + 全部学期（简约无Emoji纯文字标签）
 const STAGE_OPTIONS = [
-  { code: '初一上', pillLabel: '初一上', shortLabel: '初一上 (六上·在读)', desc: '若婷当前在读 · 6科', yearCode: 'Y1', isCurrent: true },
+  { code: '初一上', pillLabel: '初一上', shortLabel: '初一上 (六上·同步)', desc: '五四制六年级上 · 6科同步', yearCode: 'Y1', isCurrent: true },
   { code: '初一下', pillLabel: '初一下', shortLabel: '初一下 (六下·6科)', desc: '初一下学期 · 6科', yearCode: 'Y1' },
   { code: '初二上', pillLabel: '初二上', shortLabel: '初二上 (七上·7科)', desc: '初二上学期 · 新开地理', yearCode: 'Y2' },
   { code: '初二下', pillLabel: '初二下', shortLabel: '初二下 (七下·7科)', desc: '初二下学期 · 7科', yearCode: 'Y2' },
@@ -2364,7 +2236,7 @@ const CANDY_BGM_TRACKS = [
 // ============================================================================
 // 🎹 专注学习声景引擎：默认关闭 + 可调轻柔音量 + 月光轻钢琴 / 细雨白噪音 / 暖风棕噪音
 // ============================================================================
-const BGM_PREFS_KEY = 'RUOTING_BGM_PREFS_V2';
+const BGM_PREFS_KEY = 'ZX_BGM_PREFS_V2';
 
 const FOCUS_AUDIO_TRACKS = [
   {
@@ -3959,7 +3831,7 @@ function renderMagicConstellationMatrixHtml(kps, subjects, stageOpt, allKps) {
 function loadDailyStats() {
   try {
     const today = new Date().toISOString().slice(0, 10);
-    const saved = JSON.parse(localStorage.getItem('RUOTING_DAILY_PROGRESS_V1') || '{}');
+    const saved = JSON.parse(localStorage.getItem('ZX_DAILY_PROGRESS_V1') || '{}');
     if (saved.date === today) {
       STATE.dailyStats.completedToday = saved.completedToday || 0;
       STATE.dailyStats.streakDays = saved.streakDays || 3;
@@ -3976,7 +3848,7 @@ function recordDailyQuestionDone() {
   loadDailyStats();
   const today = new Date().toISOString().slice(0, 10);
   STATE.dailyStats.completedToday += 1;
-  localStorage.setItem('RUOTING_DAILY_PROGRESS_V1', JSON.stringify({
+  localStorage.setItem('ZX_DAILY_PROGRESS_V1', JSON.stringify({
     date: today,
     completedToday: STATE.dailyStats.completedToday,
     streakDays: STATE.dailyStats.streakDays
@@ -4239,7 +4111,7 @@ function launchSpecialCampPractice(campId) {
 
 function getSpecialCampStats(campId) {
   try {
-    const raw = JSON.parse(localStorage.getItem('RUOTING_SPECIAL_CAMP_STATS_V1') || '{}');
+    const raw = JSON.parse(localStorage.getItem('ZX_SPECIAL_CAMP_STATS_V1') || '{}');
     const rec = raw[campId] || { rounds: 0, bestAcc: 0, lastAcc: 0 };
     let tierLabel = '⚪ 未定级（完成首轮挑战点亮）';
     let tierIcon = '🛡️';
@@ -4277,7 +4149,7 @@ function getSpecialCampStats(campId) {
 function recordSpecialCampCompletion(campId, accPct) {
   if (!campId) return;
   try {
-    const raw = JSON.parse(localStorage.getItem('RUOTING_SPECIAL_CAMP_STATS_V1') || '{}');
+    const raw = JSON.parse(localStorage.getItem('ZX_SPECIAL_CAMP_STATS_V1') || '{}');
     const prev = raw[campId] || { rounds: 0, bestAcc: 0, lastAcc: 0 };
     const cleanAcc = Math.max(0, Math.min(100, Math.round(Number(accPct) || 0)));
     raw[campId] = {
@@ -4286,7 +4158,7 @@ function recordSpecialCampCompletion(campId, accPct) {
       lastAcc: cleanAcc,
       updatedAt: new Date().toISOString().slice(0, 10)
     };
-    localStorage.setItem('RUOTING_SPECIAL_CAMP_STATS_V1', JSON.stringify(raw));
+    localStorage.setItem('ZX_SPECIAL_CAMP_STATS_V1', JSON.stringify(raw));
   } catch (e) {}
 }
 
@@ -4702,6 +4574,7 @@ function renderMacroView() {
   if (!container || !STATE.data) return;
   loadDailyStats();
   renderHudStatusCapsules();
+  if (window.ZxRouter && typeof window.ZxRouter.sync === 'function') window.ZxRouter.sync();
 
   const allKps = STATE.data.knowledgePoints;
   const level = STATE.drillLevel || 'SUBJECT';
@@ -5055,7 +4928,7 @@ function renderMacroView() {
                   <span class="badge status-red">🔥 专治听写字母颠倒 & 辨音题</span>
                 </div>
                 <div style="font-size:13.5px;color:#475569;margin-top:4px;">
-                  含 <strong>48 国际音标真人发音点读墙</strong> · <strong>26字母7大音素家族</strong> · <strong>Magic E 魔法开闭音节</strong> · <strong>若婷 10.21 听写错词拆音节积木工坊</strong>
+                  含 <strong>48 国际音标真人发音点读墙</strong> · <strong>26字母7大音素家族</strong> · <strong>Magic E 魔法开闭音节</strong> · <strong>高频易错词拆音节积木工坊</strong>
                 </div>
               </div>
             </div>
@@ -5351,6 +5224,7 @@ function drillSelectChartsSem(semCode) {
 function renderChartsView() {
   const container = document.getElementById('view-charts');
   if (!container || !STATE.data) return;
+  if (window.ZxRouter && typeof window.ZxRouter.sync === 'function') window.ZxRouter.sync();
 
   const allKps = STATE.data.knowledgePoints;
 
@@ -5936,7 +5810,8 @@ function addMistakeRecord(kp, qItem, chosenVal, isTf) {
   };
   STATE.mistakeRecords.unshift(rec);
   try {
-    localStorage.setItem('ruoting_mistake_records_v1', JSON.stringify(STATE.mistakeRecords.slice(0, 200)));
+    localStorage.setItem('zx_mistake_records_v1', JSON.stringify(STATE.mistakeRecords.slice(0, 200)));
+    if (window.AuthSync && typeof window.AuthSync.schedulePush === 'function') window.AuthSync.schedulePush();
   } catch (e) {}
 
   kp.status = '🔴未掌握';
@@ -6065,30 +5940,61 @@ function drillSelectExamLevel(lvl, folderIdx = 0) {
 function renderExamView() {
   const container = document.getElementById('view-exam');
   if (!container || !STATE.data) return;
+  if (window.ZxRouter && typeof window.ZxRouter.sync === 'function') window.ZxRouter.sync();
   const lvl = STATE.examDrillLevel || 'HOME';
 
-  // 第 1 级：只显示 4 个错题与习惯分类大卡片
+  // 第 1 级：4 大错题与习惯核心入口（零个人隐私，面向所有注册用户动态同步）
   if (lvl === 'HOME') {
+    const myMistakes = Array.isArray(STATE.mistakeRecords) ? STATE.mistakeRecords : [];
+    const weakKps = (STATE.data && Array.isArray(STATE.data.knowledgePoints))
+      ? STATE.data.knowledgePoints.filter(k => !k.isUnverified && (k.status === '🔴未掌握' || k.status === '🟡复习中'))
+      : [];
     container.innerHTML = `
       <div class="zen-home-wrap">
         <div class="drill-nav-header">
           <div>
             <div class="drill-step-indicator">${uiIcon('shield', 15)} <span>第 1 步 · 选择分类</span></div>
-            <h1 class="drill-page-title">错题与做题习惯</h1>
+            <h1 class="drill-page-title">错题本与审题习惯</h1>
           </div>
         </div>
 
         <div class="drill-grid-2col">
-          <button class="drill-big-card has-weak-border" onclick="drillSelectExamLevel('REMEDIATION')">
+          <button class="drill-big-card has-weak-border" onclick="drillSelectExamLevel('MISTAKES')">
             <div class="drill-card-top">
-              <span class="drill-card-icon" style="color:#f43f5e;">${uiIcon('target', 34)}</span>
+              <span class="drill-card-icon" style="color:#e11d48;">${uiIcon('list', 34)}</span>
+              <span class="drill-card-arrow">错题本 ${uiIcon('chevron-right', 15)}</span>
+            </div>
+            <div class="drill-card-title">我的云端错题本</div>
+            <div class="drill-card-sub">闯关答题做错的题目自动收录至此，登录账号后跨设备实时同步</div>
+            <div class="drill-card-footer">
+              <span class="drill-weak-pill">${uiIcon('flame', 13)} 已收录 ${myMistakes.length} 题</span>
+              <span>支持一键重练清零</span>
+            </div>
+          </button>
+
+          <button class="drill-big-card" onclick="drillSelectExamLevel('WEAK_KPS')">
+            <div class="drill-card-top">
+              <span class="drill-card-icon" style="color:#3b82f6;">${uiIcon('target', 34)}</span>
+              <span class="drill-card-arrow">薄弱点 ${uiIcon('chevron-right', 15)}</span>
+            </div>
+            <div class="drill-card-title">待攻克薄弱考点清单</div>
+            <div class="drill-card-sub">自动汇总当前标记为“未掌握 / 复习中”的全科薄弱课节</div>
+            <div class="drill-card-footer">
+              <span>共 <strong>${weakKps.length}</strong> 节待巩固</span>
+              <span>一键靶向重刷</span>
+            </div>
+          </button>
+
+          <button class="drill-big-card" onclick="drillSelectExamLevel('REMEDIATION')">
+            <div class="drill-card-top">
+              <span class="drill-card-icon" style="color:#f59e0b;">${uiIcon('target', 34)}</span>
               <span class="drill-card-arrow">重测 ${uiIcon('chevron-right', 15)}</span>
             </div>
-            <div class="drill-card-title">6 道必克错题重测</div>
-            <div class="drill-card-sub">针对近期高频失分点定制的 6 道遮挡自测题</div>
+            <div class="drill-card-title">6 道经典高频易错题重测</div>
+            <div class="drill-card-sub">精选初中数学 6 大高频失分陷阱（除法分配律、乘方符号、奇点偶段法）</div>
             <div class="drill-card-footer">
-              <span class="drill-weak-pill">${uiIcon('flame', 13)} 重点突破</span>
-              <span>逐题自测核对</span>
+              <span>遮挡答案自测</span>
+              <span>逐题解析核对</span>
             </div>
           </button>
 
@@ -6097,37 +6003,11 @@ function renderExamView() {
               <span class="drill-card-icon" style="color:#8b5cf6;">${uiIcon('shield', 34)}</span>
               <span class="drill-card-arrow">口诀 ${uiIcon('chevron-right', 15)}</span>
             </div>
-            <div class="drill-card-title">6 大做题习惯口诀</div>
-            <div class="drill-card-sub">防漏看换行、防跨行脱式丢项、防涂改第一遍正确答案</div>
+            <div class="drill-card-title">6 大审题防错习惯口诀</div>
+            <div class="drill-card-sub">防漏看换行、防跨行脱式丢项、防盲目涂改第一遍正确答案</div>
             <div class="drill-card-footer">
               <span>${uiIcon('shield', 13)} 提分护盾</span>
               <span>6 条黄金铁律</span>
-            </div>
-          </button>
-
-          <button class="drill-big-card" onclick="drillSelectExamLevel('PAPER')">
-            <div class="drill-card-top">
-              <span class="drill-card-icon" style="color:#3b82f6;">${uiIcon('list', 34)}</span>
-              <span class="drill-card-arrow">明细 ${uiIcon('chevron-right', 15)}</span>
-            </div>
-            <div class="drill-card-title">82 分数学调研卷明细</div>
-            <div class="drill-card-sub">《2026初一数学学情调研》全卷 22 道题得失分与错因复盘</div>
-            <div class="drill-card-footer">
-              <span>支持只看错题</span>
-              <span>22 道实测记录</span>
-            </div>
-          </button>
-
-          <button class="drill-big-card" onclick="drillSelectExamLevel('PHOTO_FOLDERS')">
-            <div class="drill-card-top">
-              <span class="drill-card-icon" style="color:#10b981;">${uiIcon('image', 34)}</span>
-              <span class="drill-card-arrow">相册 ${uiIcon('chevron-right', 15)}</span>
-            </div>
-            <div class="drill-card-title">46 张四科作业与试卷原图</div>
-            <div class="drill-card-sub">数学(25张) · 英语(10张) · 生物(6张) · 道法(5张) 按学科分档归类</div>
-            <div class="drill-card-footer">
-              <span>${uiIcon('folder', 13)} ${PHOTO_ARCHIVES.length} 个相册分组</span>
-              <span>点击放大查看笔迹</span>
             </div>
           </button>
         </div>
@@ -6206,128 +6086,105 @@ function renderExamView() {
     return;
   }
 
-  // 第 2 级分支 C：82分试卷明细
-  if (lvl === 'PAPER') {
-    const filteredExam = EXAM_22_QUESTIONS.filter(item => {
-      if (STATE.examFilter === 'WRONG') return item.status === 'wrong';
-      if (STATE.examFilter === 'HIGHLIGHT') return item.status === 'highlight';
-      return true;
-    });
-    const examRowsHtml = filteredExam.map(item => `
-      <tr>
-        <td><strong>第 ${item.q} 题</strong></td>
-        <td style="max-width:300px;">${escapeHtml(item.stem)}</td>
-        <td style="font-weight:800;color:${item.status === 'wrong' ? '#dc2626' : '#15803d'};">${escapeHtml(item.student)}</td>
-        <td><strong>${escapeHtml(item.correct)}</strong></td>
-        <td style="font-size:15px;color:#334155;">${escapeHtml(item.analysis)}</td>
-      </tr>
-    `).join('');
+  // 第 2 级分支 C：我的云端错题本
+  if (lvl === 'MISTAKES') {
+    const list = Array.isArray(STATE.mistakeRecords) ? STATE.mistakeRecords : [];
+    const cardsHtml = list.length === 0
+      ? `<div class="zen-unit-block" style="text-align:center;padding:42px 24px;">
+          <div style="font-size:36px;margin-bottom:10px;">🎉</div>
+          <h3 style="margin:0 0 8px;font-size:18px;color:#0f172a;">当前错题本空空如也！</h3>
+          <p style="margin:0 0 16px;font-size:14px;color:#64748b;">在任意学科进行「选课闯关」刷题时，做错的题目会自动收录到这里，方便考前集中清零。</p>
+          <button class="zen-btn-primary" onclick="switchTab('macro')">⚡ 立即去选课闯关</button>
+        </div>`
+      : list.map((m, idx) => `
+          <div class="kp-card is-weak">
+            <div class="kp-meta-top">
+              <span class="badge status-red">${escapeHtml(m.subject || '综合')} · ${escapeHtml(m.semester || '')}</span>
+              <span style="font-size:12.5px;color:#64748b;">${escapeHtml(String(m.createdAt || '').slice(0, 10))}</span>
+            </div>
+            <div class="kp-title" style="margin:8px 0;font-size:17px;">${escapeHtml(m.corePoint || '错题记录')}</div>
+            <div class="micro-box" style="margin-bottom:10px;padding:12px 14px;background:#f8fafc;">
+              <div class="md-rendered">${formatSimpleMarkdown(m.prompt || '')}</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+              ${m.kpId ? `<button class="zen-btn-sm primary" onclick="openMicroDrawer('${escapeHtml(m.kpId).replace(/'/g, "\\'")}')">⚡ 回到考点重练</button>` : ''}
+              <button class="zen-btn-sm" onclick="removeMistakeRecordByIdx(${idx})">✅ 已攻克，移出错题本</button>
+            </div>
+          </div>
+        `).join('');
 
     container.innerHTML = `
       <div class="zen-home-wrap">
         <div class="drill-nav-header">
           <div class="drill-nav-left">
             <button class="drill-back-btn" onclick="drillSelectExamLevel('HOME')">${uiIcon('arrow-left', 16)} <span>返回</span></button>
-            <h1 class="drill-page-title">${uiIcon('list', 22)} <span>2026初一数学调研卷 (82/120)</span></h1>
+            <h1 class="drill-page-title">${uiIcon('list', 22)} <span>我的云端错题本（${list.length} 题）</span></h1>
           </div>
-          <div class="drill-header-actions-grid cols-2">
-            <button class="zen-btn-ghost ${STATE.examFilter === 'ALL' ? 'active' : ''}" onclick="setExamFilter('ALL')">全部 22 题</button>
-            <button class="zen-btn-ghost ${STATE.examFilter === 'WRONG' ? 'active' : ''}" onclick="setExamFilter('WRONG')">只看错题</button>
-          </div>
+          ${list.length > 0 ? `<button class="zen-btn-ghost" onclick="clearAllMistakeRecords()">🗑️ 清空全部错题</button>` : ''}
         </div>
-        <div class="zen-unit-block">
-          <div class="data-table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr><th>题号</th><th>题目</th><th>作答</th><th>正确答案</th><th>原因分析</th></tr>
-              </thead>
-              <tbody>${examRowsHtml}</tbody>
-            </table>
-          </div>
-        </div>
+        <div class="kp-cards-grid">${cardsHtml}</div>
       </div>
     `;
     renderMathInContainer(container);
     return;
   }
 
-  // 第 2 级分支 D：25张原图的 6 个文件夹分类列表
-  if (lvl === 'PHOTO_FOLDERS') {
-    const folderCardsHtml = PHOTO_ARCHIVES.map((arch, idx) => `
-      <button class="drill-big-card" onclick="drillSelectExamLevel('PHOTO_LIST', ${idx})">
-        <div class="drill-card-top">
-          <span class="badge ${arch.badgeClass}">${escapeHtml(arch.badge.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '').trim())}</span>
-          <span class="drill-card-arrow">${arch.photos.length} 张 ${uiIcon('chevron-right', 15)}</span>
-        </div>
-        <div class="drill-card-title" style="font-size:19px;display:flex;align-items:center;gap:8px;">${uiIcon('folder', 22)} <span>${escapeHtml(arch.groupTitle)}</span></div>
-        <div class="drill-card-footer">
-          <span>共 <strong>${arch.photos.length}</strong> 张实拍照片</span>
-          <span>点击进入相册</span>
-        </div>
-      </button>
-    `).join('');
-
-    container.innerHTML = `
-      <div class="zen-home-wrap">
-        <div class="drill-nav-header">
-          <div class="drill-nav-left">
-            <button class="drill-back-btn" onclick="drillSelectExamLevel('HOME')">${uiIcon('arrow-left', 16)} <span>返回</span></button>
-            <div class="drill-stepper">
-              <span class="drill-step-pill done" onclick="drillSelectExamLevel('HOME')">${uiIcon('shield', 14)} <span>错题习惯</span></span>
-              <span class="drill-step-sep">${uiIcon('chevron-right', 13)}</span>
-              <span class="drill-step-pill current">${uiIcon('folder', 14)} <span>原图相册</span></span>
-            </div>
+  // 第 2 级分支 D：待攻克薄弱考点清单
+  const weakList = (STATE.data && Array.isArray(STATE.data.knowledgePoints))
+    ? STATE.data.knowledgePoints.filter(k => !k.isUnverified && (k.status === '🔴未掌握' || k.status === '🟡复习中'))
+    : [];
+  const weakRowsHtml = weakList.length === 0
+    ? `<div class="zen-unit-block" style="text-align:center;padding:42px 24px;">
+        <div style="font-size:36px;margin-bottom:10px;">🌟</div>
+        <h3 style="margin:0 0 8px;font-size:18px;color:#0f172a;">暂无标记为未掌握/复习中的薄弱考点</h3>
+        <p style="margin:0 0 16px;font-size:14px;color:#64748b;">在刷题或考点详情中将薄弱课节标记为「🔴未掌握」或「🟡复习中」，就会在这里集中追踪。</p>
+        <button class="zen-btn-primary" onclick="switchTab('macro')">📚 浏览全科知识点</button>
+      </div>`
+    : `<div class="kp-cards-grid">${weakList.map(k => `
+        <div class="kp-card ${k.status === '🔴未掌握' ? 'is-weak' : ''}">
+          <div class="kp-meta-top">
+            <span class="badge ${k.status === '🔴未掌握' ? 'status-red' : 'status-yellow'}">${escapeHtml(k.status)}</span>
+            <span style="font-size:12.5px;color:#64748b;">${escapeHtml(k.semester)} · ${escapeHtml(k.subject)}</span>
           </div>
+          <div class="kp-title" style="margin:8px 0;font-size:17px;">${escapeHtml(k.corePoint || k.id)}</div>
+          <div style="font-size:13px;color:#475569;margin-bottom:10px;">${escapeHtml(k.chapter || '')}</div>
+          <button class="zen-btn-sm primary" onclick="openMicroDrawer('${escapeHtml(k.id).replace(/'/g, "\\'")}')">⚡ 立即复习重刷</button>
         </div>
-        <h1 class="drill-page-title">选择作业/试卷相册（共 ${PHOTO_ARCHIVES.length} 组）</h1>
-        <div class="drill-grid-2col">
-          ${folderCardsHtml}
-        </div>
-      </div>
-    `;
-    return;
-  }
+      `).join('')}</div>`;
 
-  // 第 3 级：单个相册文件夹内的照片列表
-  const arch = PHOTO_ARCHIVES[STATE.examPhotoFolderIdx] || PHOTO_ARCHIVES[0];
   container.innerHTML = `
     <div class="zen-home-wrap">
       <div class="drill-nav-header">
         <div class="drill-nav-left">
-          <button class="drill-back-btn" onclick="drillSelectExamLevel('PHOTO_FOLDERS')">${uiIcon('arrow-left', 16)} <span>返回相册</span></button>
-          <div class="drill-stepper">
-            <span class="drill-step-pill done" onclick="drillSelectExamLevel('HOME')">${uiIcon('shield', 14)} <span>错题</span></span>
-            <span class="drill-step-sep">${uiIcon('chevron-right', 13)}</span>
-            <span class="drill-step-pill done" onclick="drillSelectExamLevel('PHOTO_FOLDERS')">${uiIcon('folder', 14)} <span>相册</span></span>
-            <span class="drill-step-sep">${uiIcon('chevron-right', 13)}</span>
-            <span class="drill-step-pill current">${uiIcon('image', 14)} <span>原图 (${arch.photos.length})</span></span>
-          </div>
+          <button class="drill-back-btn" onclick="drillSelectExamLevel('HOME')">${uiIcon('arrow-left', 16)} <span>返回</span></button>
+          <h1 class="drill-page-title">${uiIcon('target', 22)} <span>待攻克薄弱考点清单（${weakList.length} 节）</span></h1>
         </div>
       </div>
-
-      <div class="zen-unit-block">
-        <div class="zen-unit-header">
-          <strong class="zen-unit-title-text" style="display:inline-flex;align-items:center;gap:8px;">${uiIcon('folder', 20)} <span>${escapeHtml(arch.groupTitle)}</span></strong>
-          <span class="badge ${arch.badgeClass}">${escapeHtml(arch.badge.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '').trim())}</span>
-        </div>
-        <div class="photo-gallery-grid">
-          ${arch.photos.map(p => {
-            const folderDir = arch.baseDir || '02_数学/1017 日常做题图片';
-            const url = '/vault-media/' + (folderDir + '/' + p.file).split('/').map(encodeURIComponent).join('/');
-            return `
-              <div class="photo-card" onclick="openPhotoModal('${url}', '${p.title.replace(/'/g, "\\'")}')">
-                <div class="photo-thumb-wrap"><img src="${url}" loading="lazy" alt="${escapeHtml(p.title)}" /></div>
-                <div class="photo-card-info">
-                  <div class="photo-card-title" style="font-size:15px;">${escapeHtml(p.title)}</div>
-                  ${p.note ? `<div style="font-size:12.5px;color:#64748b;margin-top:4px;line-height:1.45;">${escapeHtml(p.note)}</div>` : ''}
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      </div>
+      ${weakRowsHtml}
     </div>
   `;
+}
+
+function removeMistakeRecordByIdx(idx) {
+  if (!Array.isArray(STATE.mistakeRecords)) return;
+  STATE.mistakeRecords.splice(idx, 1);
+  try {
+    localStorage.setItem('zx_mistake_records_v1', JSON.stringify(STATE.mistakeRecords.slice(0, 200)));
+    if (window.AuthSync && typeof window.AuthSync.schedulePush === 'function') window.AuthSync.schedulePush();
+  } catch (e) {}
+  renderExamView();
+  showToast('✅ 已从错题本中移出该题！');
+}
+
+function clearAllMistakeRecords() {
+  if (!confirm('确定清空当前账号错题本中的所有记录吗？')) return;
+  STATE.mistakeRecords = [];
+  try {
+    localStorage.setItem('zx_mistake_records_v1', '[]');
+    if (window.AuthSync && typeof window.AuthSync.schedulePush === 'function') window.AuthSync.schedulePush();
+  } catch (e) {}
+  renderExamView();
+  showToast('🗑️ 错题本已清空');
 }
 
 function toggleRemAnswer(remId, show) {
@@ -6374,30 +6231,23 @@ function renderGenesView() {
         <table class="data-table">
           <thead>
             <tr>
-              <th>实测出处</th>
-              <th>错题笔迹与病因还原</th>
+              <th>高频场景</th>
+              <th>典型错因与排雷要点</th>
               <th>关联知识点</th>
-              <th>原图笔迹</th>
             </tr>
           </thead>
           <tbody>
-            ${g.evidence.map(ev => {
-              const photoUrl = '/vault-media/' + ('02_数学/1017 日常做题图片/' + ev.photo).split('/').map(encodeURIComponent).join('/');
-              return `
-                <tr>
-                  <td><strong>${escapeHtml(ev.source)}</strong></td>
-                  <td style="color:#991b1b;font-weight:500;">${escapeHtml(ev.detail)}</td>
-                  <td>
-                    <a href="javascript:void(0)" onclick="openMicroDrawer('${ev.kp}')" style="color:#2563eb;font-weight:700;text-decoration:none;display:inline-flex;align-items:center;gap:4px;">
-                      ${uiIcon('book', 14)} <span>${escapeHtml(ev.kp)}</span>
-                    </a>
-                  </td>
-                  <td>
-                    <button class="status-mini-btn" onclick="openPhotoModal('${photoUrl}','${ev.source.replace(/'/g, "\\'")}')">${uiIcon('image', 13)} <span>原图</span></button>
-                  </td>
-                </tr>
-              `;
-            }).join('')}
+            ${g.evidence.map(ev => `
+              <tr>
+                <td><strong>${escapeHtml(ev.source)}</strong></td>
+                <td style="color:#991b1b;font-weight:500;">${escapeHtml(ev.detail)}</td>
+                <td>
+                  <a href="javascript:void(0)" onclick="openMicroDrawer('${ev.kp}')" style="color:#2563eb;font-weight:700;text-decoration:none;display:inline-flex;align-items:center;gap:4px;">
+                    ${uiIcon('book', 14)} <span>${escapeHtml(ev.kp)}</span>
+                  </a>
+                </td>
+              </tr>
+            `).join('')}
           </tbody>
         </table>
       </div>
@@ -6531,15 +6381,18 @@ function jumpToSyllabus(subjName, semester) {
 // 交互控制：切换标签页、筛选、双向保存至 Obsidian、原图放大镜
 // ============================================================================
 
-function switchTab(tabName) {
-  if (tabName === 'macro' && STATE.activeTab === 'macro') {
-    STATE.drillLevel = 'SUBJECT';
-  }
-  if (tabName === 'exam') {
-    STATE.examDrillLevel = 'HOME';
-  }
-  if (tabName === 'charts') {
-    STATE.chartsDrillSem = null;
+function switchTab(tabName, opts = {}) {
+  const preserveSub = Boolean(opts && opts.preserveSubState);
+  if (!preserveSub) {
+    if (tabName === 'macro' && STATE.activeTab === 'macro') {
+      STATE.drillLevel = 'SUBJECT';
+    }
+    if (tabName === 'exam') {
+      STATE.examDrillLevel = 'HOME';
+    }
+    if (tabName === 'charts') {
+      STATE.chartsDrillSem = null;
+    }
   }
 
   STATE.activeTab = tabName;
@@ -6570,7 +6423,12 @@ function switchTab(tabName) {
       sec.insertAdjacentHTML('afterbegin', renderUniversalPageActionBar(info.id, info.title, info.subtitle));
     }
   }
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (window.ZxRouter && typeof window.ZxRouter.sync === 'function') {
+    window.ZxRouter.sync(!preserveSub);
+  }
+  if (!opts || !opts.noScroll) {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 }
 
 function setMesoFilter(key, val) {
@@ -8726,40 +8584,230 @@ function applyLightboxTransform() {
   }
 }
 
+// ============================================================================
+// 🧭 全站 URL Hash 路由持久化引擎 (ZxRouter)
+// 彻底解决刷新页面跳回首页问题：完整记住标签页、学期、学科、单元、课节与子视图，支持前进/后退
+// ============================================================================
+(function installZxRouter() {
+  const ROUTE_STORAGE_KEY = 'zx_last_route_hash_v1';
+  const VALID_TABS = new Set(['macro', 'preview', 'mastermap', 'unitcheck', 'phonics', 'qbank', 'exam', 'charts', 'syllabus', 'meso', 'genes']);
+  let _restoring = false;
+  let _lastHash = '';
+
+  function serialize() {
+    const tab = VALID_TABS.has(STATE.activeTab) ? STATE.activeTab : 'macro';
+    const p = new URLSearchParams();
+    if (STATE.stageFocus && STATE.stageFocus !== 'ALL') p.set('sem', STATE.stageFocus);
+
+    if (tab === 'macro') {
+      if (STATE.drillLevel && STATE.drillLevel !== 'SUBJECT') p.set('lvl', STATE.drillLevel);
+      if (STATE.homeSelectedSubject) p.set('subj', STATE.homeSelectedSubject);
+      if (STATE.drillLevel === 'CHAPTER' && STATE.subjectVisualMode) p.set('vmode', STATE.subjectVisualMode);
+      if (STATE.drillLevel === 'POINTS') {
+        if (STATE.homeSelectedChapter && STATE.homeSelectedChapter !== 'ALL') p.set('chap', STATE.homeSelectedChapter);
+        if (STATE.chapterSubMode) p.set('sub', STATE.chapterSubMode);
+      }
+    } else if (tab === 'preview' && typeof window.__zxGetPreviewRouteState === 'function') {
+      const ps = window.__zxGetPreviewRouteState();
+      if (ps.sem) p.set('sem', ps.sem);
+      if (ps.subj) p.set('subj', ps.subj);
+      if (ps.kp) p.set('kp', ps.kp);
+      if (ps.mode && ps.mode !== 'quick') p.set('mode', ps.mode);
+    } else if (tab === 'mastermap' && window.MASTER_MAP_STATE) {
+      if (window.MASTER_MAP_STATE.subject) p.set('subj', window.MASTER_MAP_STATE.subject);
+      if (window.MASTER_MAP_STATE.viewMode && window.MASTER_MAP_STATE.viewMode !== 'MINDMAP') {
+        p.set('vmode', window.MASTER_MAP_STATE.viewMode);
+      }
+    } else if (tab === 'unitcheck' && typeof window.__zxGetUcRouteState === 'function') {
+      const us = window.__zxGetUcRouteState();
+      if (us.sem) p.set('sem', us.sem);
+      if (us.subj) p.set('subj', us.subj);
+      if (us.list) p.set('list', us.list);
+      if (us.ch) p.set('ch', us.ch);
+    } else if (tab === 'qbank' && window.QBANK_STATE) {
+      if (window.QBANK_STATE.semester) p.set('qsem', window.QBANK_STATE.semester);
+      if (window.QBANK_STATE.subject) p.set('subj', window.QBANK_STATE.subject);
+    } else if (tab === 'exam') {
+      if (STATE.examDrillLevel && STATE.examDrillLevel !== 'HOME') p.set('elvl', STATE.examDrillLevel);
+    } else if (tab === 'charts') {
+      if (STATE.chartsDrillSem) p.set('csem', STATE.chartsDrillSem);
+    }
+
+    const qs = p.toString();
+    return `#/${tab}${qs ? '?' + qs : ''}`;
+  }
+
+  function sync(pushHistory = false) {
+    if (_restoring || !STATE.data) return;
+    const hash = serialize();
+    try { sessionStorage.setItem(ROUTE_STORAGE_KEY, hash); } catch (_) {}
+    if (hash === _lastHash && window.location.hash === hash) return;
+    _lastHash = hash;
+    try {
+      if (pushHistory && window.location.hash && window.location.hash !== hash) {
+        history.pushState(null, '', hash);
+      } else {
+        history.replaceState(null, '', hash);
+      }
+    } catch (_) {}
+  }
+
+  function parseHash(rawHash) {
+    const h = String(rawHash || '').trim();
+    if (!h || !h.startsWith('#/')) return null;
+    const body = h.slice(2);
+    const qIdx = body.indexOf('?');
+    const tab = (qIdx >= 0 ? body.slice(0, qIdx) : body).trim();
+    if (!VALID_TABS.has(tab)) return null;
+    const params = new URLSearchParams(qIdx >= 0 ? body.slice(qIdx + 1) : '');
+    return { tab, params };
+  }
+
+  function restoreFromHash(explicitHash) {
+    const raw = explicitHash || window.location.hash || (() => {
+      try { return sessionStorage.getItem(ROUTE_STORAGE_KEY) || ''; } catch (_) { return ''; }
+    })();
+    const parsed = parseHash(raw);
+    if (!parsed) {
+      renderStageControlBar();
+      renderMacroView();
+      sync(false);
+      return;
+    }
+
+    _restoring = true;
+    try {
+      const { tab, params } = parsed;
+      const sem = params.get('sem');
+      if (sem) {
+        STATE.stageFocus = sem;
+        STATE.mesoFilter.semester = sem;
+        persistSelectedSemester(sem);
+      }
+      renderStageControlBar();
+
+      if (tab === 'macro') {
+        const lvl = params.get('lvl') || 'SUBJECT';
+        const subj = params.get('subj') || STATE.homeSelectedSubject || '数学';
+        const vmode = params.get('vmode') || 'MAP';
+        STATE.homeSelectedSubject = subj;
+        STATE.mesoFilter.subject = subj;
+        STATE.drillLevel = ['SEMESTER', 'SUBJECT', 'CHAPTER', 'POINTS'].includes(lvl) ? lvl : 'SUBJECT';
+
+        if (STATE.drillLevel === 'CHAPTER' && vmode === 'PAPER_GEN' && typeof openSubjectPaperGenerator === 'function') {
+          openSubjectPaperGenerator(subj, sem || STATE.stageFocus);
+        } else {
+          if (STATE.drillLevel === 'CHAPTER') STATE.subjectVisualMode = vmode;
+          if (STATE.drillLevel === 'POINTS') {
+            STATE.homeSelectedChapter = params.get('chap') || 'ALL';
+            STATE.chapterSubMode = params.get('sub') || 'ARCHETYPE';
+          }
+          switchTab('macro', { preserveSubState: true, noScroll: true });
+        }
+      } else if (tab === 'preview') {
+        if (typeof window.__zxRestorePreviewRouteState === 'function') {
+          window.__zxRestorePreviewRouteState({
+            sem: params.get('sem') || '',
+            subj: params.get('subj') || '',
+            kp: params.get('kp') || '',
+            mode: params.get('mode') || 'quick'
+          });
+        }
+        switchTab('preview', { preserveSubState: true, noScroll: true });
+      } else if (tab === 'mastermap') {
+        if (window.MASTER_MAP_STATE) {
+          if (params.get('subj')) window.MASTER_MAP_STATE.subject = params.get('subj');
+          if (params.get('vmode')) window.MASTER_MAP_STATE.viewMode = params.get('vmode');
+        }
+        switchTab('mastermap', { preserveSubState: true, noScroll: true });
+      } else if (tab === 'unitcheck') {
+        if (typeof window.__zxRestoreUcRouteState === 'function') {
+          window.__zxRestoreUcRouteState({
+            sem: params.get('sem') || '',
+            subj: params.get('subj') || '',
+            list: params.get('list') || '',
+            ch: params.get('ch') || 'words'
+          });
+        }
+        switchTab('unitcheck', { preserveSubState: true, noScroll: true });
+      } else if (tab === 'qbank') {
+        if (window.QBANK_STATE) {
+          if (params.get('qsem')) window.QBANK_STATE.semester = params.get('qsem');
+          if (params.get('subj')) window.QBANK_STATE.subject = params.get('subj');
+        }
+        switchTab('qbank', { preserveSubState: true, noScroll: true });
+      } else if (tab === 'exam') {
+        STATE.examDrillLevel = params.get('elvl') || 'HOME';
+        switchTab('exam', { preserveSubState: true, noScroll: true });
+      } else if (tab === 'charts') {
+        STATE.chartsDrillSem = params.get('csem') || null;
+        switchTab('charts', { preserveSubState: true, noScroll: true });
+      } else {
+        switchTab(tab, { preserveSubState: true, noScroll: true });
+      }
+    } finally {
+      _restoring = false;
+      sync(false);
+    }
+  }
+
+  window.addEventListener('popstate', () => {
+    if (STATE.data && window.location.hash && window.location.hash !== _lastHash) {
+      _lastHash = window.location.hash;
+      restoreFromHash(window.location.hash);
+    }
+  });
+
+  window.ZxRouter = { serialize, sync, restoreFromHash };
+})();
+
+window.refreshActiveTabView = function () {
+  if (!STATE.data) return;
+  renderStageControlBar();
+  const t = STATE.activeTab || 'macro';
+  if (t === 'macro') renderMacroView();
+  if (t === 'meso') renderMesoView();
+  if (t === 'charts') renderChartsView();
+  if (t === 'exam') renderExamView();
+  if (t === 'genes') renderGenesView();
+  if (t === 'syllabus') renderSyllabusView();
+  if (t === 'phonics') renderPhonicsView();
+  if (t === 'qbank' && typeof renderCustomQBankView === 'function') renderCustomQBankView();
+  if (t === 'mastermap' && typeof renderMasterMapView === 'function') renderMasterMapView();
+  if (t === 'unitcheck' && typeof renderUnitChecklistView === 'function') renderUnitChecklistView();
+  if (t === 'preview' && typeof renderPreviewCoachView === 'function') renderPreviewCoachView();
+};
+
 // 初始化加载与实时同步
-async function reloadVaultData(showNotice = true) {
+async function reloadVaultData(showNotice = true, skipRender = false) {
   const syncEl = document.getElementById('syncStatus');
-  if (syncEl) syncEl.textContent = '正在同步 Obsidian...';
+  if (syncEl) syncEl.textContent = '正在加载题库...';
   try {
     const res = await fetch('/api/data');
     STATE.data = await res.json();
     const navTot = document.getElementById('navTotalPoints');
     if (navTot) navTot.textContent = STATE.data.knowledgePoints.length;
-    const navPho = document.getElementById('navPhotoCount');
-    if (navPho) {
-      const totalPhotos = STATE.data.studyPhotosBySubject
-        ? Object.values(STATE.data.studyPhotosBySubject).reduce((s, arr) => s + (Array.isArray(arr) ? arr.length : 0), 0)
-        : STATE.data.mathPhotos.length;
-      navPho.textContent = totalPhotos + '张';
-    }
     if (syncEl) syncEl.textContent = `已同步 (${STATE.data.knowledgePoints.length}考点 / ${STATE.data.syllabi.length}大纲)`;
 
-    renderStageControlBar();
-    if (STATE.activeTab === 'macro') renderMacroView();
-    if (STATE.activeTab === 'meso') renderMesoView();
-    if (STATE.activeTab === 'charts') renderChartsView();
-    if (STATE.activeTab === 'exam') renderExamView();
-    if (STATE.activeTab === 'genes') renderGenesView();
-    if (STATE.activeTab === 'syllabus') renderSyllabusView();
-    if (STATE.activeTab === 'phonics') renderPhonicsView();
+    if (!skipRender) {
+      window.refreshActiveTabView();
+    }
 
-    if (showNotice) showToast('已与本地 Obsidian 知识库完成最新同步');
+    if (showNotice) showToast('题库数据已更新');
   } catch (err) {
     if (syncEl) syncEl.textContent = '同步异常';
     console.error(err);
   }
 }
 
-window.addEventListener('DOMContentLoaded', () => {
-  reloadVaultData(false);
+window.addEventListener('DOMContentLoaded', async () => {
+  if (window.AuthSync && typeof window.AuthSync.init === 'function') {
+    await window.AuthSync.init();
+  }
+  await reloadVaultData(false, true);
+  if (window.ZxRouter && typeof window.ZxRouter.restoreFromHash === 'function') {
+    window.ZxRouter.restoreFromHash();
+  } else {
+    window.refreshActiveTabView();
+  }
 });

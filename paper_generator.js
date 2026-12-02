@@ -793,7 +793,7 @@ function renderSubjectPaperGeneratorHtml(curSubjName, curSem) {
       detailQIdx += 1;
       const isRealExamWeak = (item.kp && (item.kp.status || '').includes('未掌握'));
       const realExamTag = isRealExamWeak
-        ? `<span style="background:#ffe4e6;color:#e11d48;font-size:11.5px;font-weight:900;padding:1px 7px;border-radius:999px;margin-left:6px;">🎯 靶向若婷实测薄弱点</span>`
+        ? `<span style="background:#ffe4e6;color:#e11d48;font-size:11.5px;font-weight:900;padding:1px 7px;border-radius:999px;margin-left:6px;">🎯 高频薄弱易错点</span>`
         : '';
       const rawSkills = (item.kp && item.kp.sections && item.kp.sections.refSkills) ? item.kp.sections.refSkills : '';
       const firstSkillLine = rawSkills
@@ -988,8 +988,8 @@ function renderSubjectPaperGeneratorHtml(curSubjName, curSem) {
         <div class="a4-paper-main-title">${escapeHtml(paper.title)}</div>
         <div class="a4-paper-sub-title">${escapeHtml(paper.subtitle)}</div>
         <div class="a4-student-info-bar">
-          <span>姓名：<u>&nbsp;&nbsp;王若婷&nbsp;&nbsp;</u></span>
-          <span>班级：<u>&nbsp;&nbsp;六年级四班&nbsp;&nbsp;</u></span>
+          <span>姓名：<u>&nbsp;&nbsp;${escapeHtml((window.SimpleDocx && window.SimpleDocx.getStudentName()) || '        ')}&nbsp;&nbsp;</u></span>
+          <span>学段：<u>&nbsp;&nbsp;${escapeHtml(paper.semester || '初中')}&nbsp;&nbsp;</u></span>
           <span>日期：<u>&nbsp;&nbsp;${paper.dateStr}&nbsp;&nbsp;</u></span>
           <span>用时：<u>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</u> 分钟</span>
           <span>总分：<u>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</u> / ${paper.totalScore} 分</span>
@@ -1123,7 +1123,7 @@ function exportPaperAsWord() {
   parts.push(...docHeader(
     paper.title || `${paper.semester}${paper.subject}单元过关检测卷（第${paper.version}套）`,
     `考察范围：${paper.unitNamesShort || '同步单元'}   |   共 ${paper.totalQuestions} 题   |   满分 ${totalScore} 分`,
-    `日期：${paper.dateStr}     姓名：若婷     得分：______ / ${totalScore}     家长签字：____________`
+    `日期：${paper.dateStr}     姓名：${(window.SimpleDocx && window.SimpleDocx.getStudentName()) || '____________'}     得分：______ / ${totalScore}     家长签字：____________`
   ));
 
   // 统一样式登分栏表格
@@ -1313,7 +1313,8 @@ function buildPaperMarkdownText(paper) {
   lines.push(`# ${paper.title}`);
   lines.push('');
   lines.push(`> **${paper.subtitle}**`);
-  lines.push(`> **姓名**：王若婷 ｜ **班级**：六年级四班 ｜ **日期**：${paper.dateStr} ｜ **得分**：________ / ${paper.totalScore} 分`);
+  const mdStudent = (window.SimpleDocx && window.SimpleDocx.getStudentName()) || '________';
+  lines.push(`> **姓名**：${mdStudent} ｜ **学段**：${paper.semester} ｜ **日期**：${paper.dateStr} ｜ **得分**：________ / ${paper.totalScore} 分`);
   lines.push('');
 
   let qNum = 0;

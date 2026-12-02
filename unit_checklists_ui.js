@@ -4,8 +4,8 @@
 // ============================================================================
 
 (function () {
-  const CUSTOM_LISTS_KEY = 'RUOTING_UNIT_CHECKLISTS_CUSTOM_V1';
-  const PROGRESS_KEY = 'RUOTING_UNIT_CHECKLIST_PROGRESS_V1';
+  const CUSTOM_LISTS_KEY = 'ZX_UNIT_CHECKLISTS_CUSTOM_V1';
+  const PROGRESS_KEY = 'ZX_UNIT_CHECKLIST_PROGRESS_V1';
 
   const UC_STATE = {
     subject: '英语',
@@ -699,7 +699,7 @@
     parts.push(...docHeader(
       `${list.semester} ${list.subject} · ${list.unit} ${modeTitle}`,
       list.sourceNote || `${list.unit} 同步词句默写抽查单（末页附家长核对标准答案）`,
-      `日期：${todayStr}     姓名：若婷     得分：________     家长签字：____________`
+      `日期：${todayStr}     姓名：${(window.SimpleDocx && window.SimpleDocx.getStudentName()) || '____________'}     得分：________     家长签字：____________`
     ));
 
     const cnNums = ['一', '二'];
@@ -889,7 +889,7 @@
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `若婷单元过关单备份_${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `智学空间_单元过关单备份_${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -1406,7 +1406,38 @@
         ${stageHtml}
       </div>
     `;
+    if (window.ZxRouter && typeof window.ZxRouter.sync === 'function') {
+      window.ZxRouter.sync();
+    }
   }
+
+  window.__zxGetUcRouteState = function () {
+    return {
+      sem: UC_STATE.semester || '',
+      subj: UC_STATE.subject || '',
+      list: UC_STATE.activeListId || '',
+      ch: UC_STATE.channel || 'words'
+    };
+  };
+  window.__zxRestoreUcRouteState = function (st) {
+    if (!st) return;
+    if (st.sem) UC_STATE.semester = st.sem;
+    if (st.subj) UC_STATE.subject = st.subj;
+    if (st.list) UC_STATE.activeListId = st.list;
+    if (st.ch === 'words' || st.ch === 'sentences') UC_STATE.channel = st.ch;
+  };
+  window.__zxReloadUcFromLocal = function () {
+    UC_STATE.customLists = [];
+    UC_STATE.progress = {};
+    try {
+      const c = JSON.parse(localStorage.getItem(CUSTOM_LISTS_KEY) || '[]');
+      if (Array.isArray(c)) UC_STATE.customLists = c;
+    } catch (_) {}
+    try {
+      const p = JSON.parse(localStorage.getItem(PROGRESS_KEY) || '{}');
+      if (p && typeof p === 'object') UC_STATE.progress = p;
+    } catch (_) {}
+  };
 
   // --------------------------------------------------------------------------
   // 暴露全局交互接口

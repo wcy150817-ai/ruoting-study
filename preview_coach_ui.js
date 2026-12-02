@@ -8,12 +8,12 @@
 // ============================================================================
 
 (function () {
-  const STORAGE_KEY = 'RUOTING_PREVIEW_RECORDS_V1';
+  const STORAGE_KEY = 'ZX_PREVIEW_RECORDS_V1';
   const SUBJECT_ORDER = ['数学', '英语', '语文', '生物', '道法', '历史', '地理', '物理', '化学'];
 
-  // 6.4 班 2026-2027 学年真实课表（已校准：数活→数学，英活→英语）
+  // 五四制初中标准同步参考课表（支持按星期聚焦每日预习科）
   const CLASS_64_TIMETABLE = {
-    className: '6.4班（2026-2027学年）',
+    className: '五四制同步参考课表',
     periods: ['早上', '第1节', '第2节', '第3节', '第4节', '第5节', '第6节', '第7节', '第8节'],
     days: {
       1: {
@@ -962,7 +962,7 @@
         <div class="pv-card-head">
           <div>
             <h3>📋 明日课堂「?」提问总单（跨学科汇总 · 待听讲 ${openDoubtsCount} 条）</h3>
-            <p class="pv-sub-desc">爸爸验收 & 女儿上课对照清单：第二天上课竖着耳朵专听这些红点，听懂了就点「✅ 课堂已听懂」！</p>
+            <p class="pv-sub-desc">课前疑问与听讲对照清单：第二天上课竖着耳朵专听这些红点，听懂了就点「✅ 课堂已听懂」！</p>
           </div>
           <div class="pv-head-btns">
             <button type="button" class="pv-mini-btn" onclick="pvPrintDoubtHub()">🖨️ 打印课堂提问单</button>
@@ -1404,7 +1404,7 @@
         <section class="pv-card pv-selfcheck-card">
           <div class="pv-card-head">
             <div>
-              <span class="pv-step-kicker">STEP 3 · 30 秒口头验证（合上书自问自答 / 爸爸直接照着抽查！）</span>
+              <span class="pv-step-kicker">STEP 3 · 30 秒口头验证（合上书自问自答 / 家长或同桌可直接照着抽查！）</span>
               <h3>🗣️ 合书三连自检问：能脱口答对才算真看进去了</h3>
               <p class="pv-sub-desc">先合上课本试着口头回答下面 3 个针对本课最要害的问题，再点「核对标准答案」诚实标记！没答上来的会自动建议记进课堂「?」疑点本。</p>
             </div>
@@ -1693,6 +1693,29 @@
     if (dayStrip && activeDayPill && dayStrip.scrollWidth > dayStrip.clientWidth) {
       dayStrip.scrollLeft = Math.max(0, activeDayPill.offsetLeft - (dayStrip.clientWidth - activeDayPill.offsetWidth) / 2);
     }
+    if (window.ZxRouter && typeof window.ZxRouter.sync === 'function') {
+      window.ZxRouter.sync();
+    }
+  };
+
+  window.__zxGetPreviewRouteState = function () {
+    return {
+      sem: PV_STATE.semester || '',
+      subj: PV_STATE.subject || '',
+      kp: PV_STATE.selectedKpId || '',
+      mode: PV_STATE.mode || 'quick'
+    };
+  };
+  window.__zxRestorePreviewRouteState = function (st) {
+    if (!st) return;
+    if (st.sem) { PV_STATE.semester = st.sem; PV_STATE._manualSem = true; }
+    if (st.subj) PV_STATE.subject = st.subj;
+    if (st.kp) PV_STATE.selectedKpId = st.kp;
+    if (st.mode === 'quick' || st.mode === 'deep') PV_STATE.mode = st.mode;
+  };
+  window.__zxReloadPreviewFromLocal = function () {
+    PV_STATE.records = {};
+    loadLocalRecords();
   };
 
   // ---------------- 交互事件 ----------------
@@ -2742,7 +2765,7 @@
         wRun(`${kp.semester} · ${kp.subject} · ${kp.chapter || ''} · `, { sz: 19, color: '475569' }),
         wRun(kp.corePoint || kp.id, { bold: true, sz: STYLE.BODY_SZ, color: STYLE.INK })
       ],
-      `日期：${todayStr}     状态：${ev.notApplicable ? '待精校讲义' : (ev.hasStarted ? `${ev.grade}（${ev.total}分）` : '预习打卡中')}     姓名：若婷     家长签字：____________`
+      `日期：${todayStr}     状态：${ev.notApplicable ? '待精校讲义' : (ev.hasStarted ? `${ev.grade}（${ev.total}分）` : '预习打卡中')}     姓名：${(window.SimpleDocx && window.SimpleDocx.getStudentName()) || '____________'}     家长签字：____________`
     ));
 
     // 1. 预习靶心与动手步骤（仅限有真实手写步骤的精编课）
@@ -2912,7 +2935,7 @@
     parts.push(...docHeader(
       '明日课堂重点听讲「?」提问总单',
       `跨学科汇总 · 待解决 ${doubts.length} 条疑点`,
-      `日期：${todayStr}     姓名：若婷     家长签字：____________`
+      `日期：${todayStr}     姓名：${(window.SimpleDocx && window.SimpleDocx.getStudentName()) || '____________'}     家长签字：____________`
     ));
     parts.push(secHead('一', '待听讲疑点追踪表', '课堂听懂后在右侧方框打勾'));
     const rows = [['学期 / 学科', '对应课次', '我的卡壳疑点（课堂听懂打勾）', '已听懂']];

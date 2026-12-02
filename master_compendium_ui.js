@@ -1,5 +1,5 @@
 // =========================================================================
-// 若婷学习舱 · 九科王牌提分宝典 & 线上互动标记知识导图引擎 (master_compendium_ui.js)
+// 智学空间 · 九科王牌提分宝典 & 线上互动标记知识导图引擎 (master_compendium_ui.js)
 // 功能：
 // 1. 线上互动知识导图树（科目根 ➔ 四大支柱分支 ➔ 专题组 ➔ 可标记知识节点）
 // 2. 1101视频同款「A4双栏红字划线讲义」在线浏览与红字挖空自测模式
@@ -24,7 +24,7 @@ window.MASTER_MAP_STATE = {
 // 初始化加载本地与服务端标记数据
 (function initMasterMarks() {
   try {
-    const raw = localStorage.getItem('RUOTING_MASTER_MARKS_V1');
+    const raw = localStorage.getItem('ZX_MASTER_MARKS_V1');
     if (raw) {
       window.MASTER_MAP_STATE.marks = JSON.parse(raw) || {};
     }
@@ -37,7 +37,7 @@ window.MASTER_MAP_STATE = {
         window.MASTER_MAP_STATE.marks = Object.assign({}, window.MASTER_MAP_STATE.marks, res.marks);
         window.MASTER_MAP_STATE.loadedFromServer = true;
         try {
-          localStorage.setItem('RUOTING_MASTER_MARKS_V1', JSON.stringify(window.MASTER_MAP_STATE.marks));
+          localStorage.setItem('ZX_MASTER_MARKS_V1', JSON.stringify(window.MASTER_MAP_STATE.marks));
         } catch (e) {}
         if (typeof STATE !== 'undefined' && STATE.activeTab === 'mastermap') {
           renderMasterMapView();
@@ -70,7 +70,7 @@ function saveNodeMark(id, patch, metaInfo) {
   };
   window.MASTER_MAP_STATE.marks[id] = next;
   try {
-    localStorage.setItem('RUOTING_MASTER_MARKS_V1', JSON.stringify(window.MASTER_MAP_STATE.marks));
+    localStorage.setItem('ZX_MASTER_MARKS_V1', JSON.stringify(window.MASTER_MAP_STATE.marks));
   } catch (e) {}
 
   fetch('/api/master-marks', {
@@ -614,7 +614,7 @@ function renderMasterMapView() {
             <button class="mm-btn print" onclick="printCurrentMasterCompendium(false)" title="按当前筛选结果（如仅打印易错/未背或全本）生成 A4 双栏红字讲义">
               🖨️ A4打印当前讲义(${visibleCount}项)
             </button>
-            <button class="mm-btn print-cloze" onclick="printCurrentMasterCompendium(true)" title="将红字挖空成下划线打印出来，供若婷手写默写自测">
+            <button class="mm-btn print-cloze" onclick="printCurrentMasterCompendium(true)" title="将红字挖空成下划线打印出来，供手写默写自测">
               📝 打印红字挖空默写卷
             </button>
             <button class="mm-btn word" onclick="exportMasterCompendiumWord()">
@@ -644,6 +644,9 @@ function renderMasterMapView() {
         throwOnError: false
       });
     } catch (e) {}
+  }
+  if (window.ZxRouter && typeof window.ZxRouter.sync === 'function') {
+    window.ZxRouter.sync();
   }
 }
 
@@ -767,7 +770,7 @@ function renderInteractiveLeafNode(it, subjObj, badgeName) {
 
       ${mark.note && !isEditingNote ? `
         <div class="mm-leaf-note-display" onclick="openMasterNodeNoteEditor('${it.id}', event)" title="点击修改批注">
-          <strong>📝 若婷批注：</strong>${mark.note.replace(/</g, '&lt;')}
+          <strong>📝 我的批注：</strong>${mark.note.replace(/</g, '&lt;')}
         </div>
       ` : ''}
 
@@ -861,7 +864,7 @@ function printCurrentMasterCompendium(asClozeSheet) {
 
   const sheetHtml = renderVideoStyleTwoColSheet(curSubjObj, filteredPillars);
   const modeTitle = asClozeSheet ? '【红字挖空默写自测卷】' : '【A4双栏红字划线背诵版】';
-  const docTitle = `若婷学习舱 · ${curSubjObj.subject}（${curStage}）王牌提分宝典 ${modeTitle}`;
+  const docTitle = `智学空间 · ${curSubjObj.subject}（${curStage}）王牌提分宝典 ${modeTitle}`;
 
   const printWin = window.open('', '_blank');
   if (!printWin) {

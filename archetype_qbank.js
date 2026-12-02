@@ -1,5 +1,5 @@
 // =========================================================================
-// 若婷五四制全科系统 · 三大核心增强模块 (archetype_qbank.js)
+// 智学空间 · 三大核心增强模块 (archetype_qbank.js)
 // 1. 全页面通用导出与 A4 打印引擎 (Universal Page Print & Word/MD Export)
 // 2. 单元考点 ➔ 考题形式(题型) ➔ 固定解题方法与步骤 SOP 矩阵 + 题型靶向强化训练
 // 3. 可添加题库管理中心 (单题录入 / 批量智能解析导入 / 题库检索 / 多模式打印导出 / 在线刷题)
@@ -38,27 +38,27 @@ function getActiveTabTitleInfo() {
   const map = {
     macro: {
       id: 'view-macro',
-      title: `若婷五四制 · ${curSubj}（${curSem}${curChap ? ' · ' + curChap : ''}）学习讲义与训练单`,
+      title: `智学空间 · ${curSubj}（${curSem}${curChap ? ' · ' + curChap : ''}）学习讲义与训练单`,
       subtitle: `科目：${curSubj} | 学期：${curSem} | 视图：${(typeof STATE !== 'undefined' && STATE.drillLevel === 'POINTS') ? (STATE.chapterSubMode || '单元考点') : (STATE.subjectVisualMode || '单元总览')}`
     },
     qbank: {
       id: 'view-qbank',
-      title: `若婷专属全科题库训练卷（${window.QBANK_STATE.subject === 'ALL' ? '九科综合' : window.QBANK_STATE.subject}）`,
+      title: `智学空间全科题库训练卷（${window.QBANK_STATE.subject === 'ALL' ? '九科综合' : window.QBANK_STATE.subject}）`,
       subtitle: `题库范围：${window.QBANK_STATE.semester === 'ALL' ? '全部学期' : window.QBANK_STATE.semester} | 模式：${window.QBANK_STATE.printAnswerMode === 'inline' ? '讲义精析版' : '标准测试版'}`
     },
     phonics: {
       id: 'view-phonics',
       title: `鲁教版五四制 · 英语 48 国际音标与自然拼读拆词通关手册`,
-      subtitle: `含 48 音标分类表 + 若婷真实易错词拼读积木拆解 + 5 大自然拼读黄金法则 + 26 字母音素家族`
+      subtitle: `含 48 音标分类表 + 高频易错词拼读积木拆解 + 5 大自然拼读黄金法则 + 26 字母音素家族`
     },
     exam: {
       id: 'view-exam',
-      title: `若婷真实诊断错题本与满分审题习惯清零手册`,
-      subtitle: `六维错因习惯基因库 + 考前防粗心铁律清单 + 历次诊断真题复盘`
+      title: `智学空间 · 个人错题本与满分审题习惯清零手册`,
+      subtitle: `六维错因习惯基因库 + 考前防粗心铁律清单 + 高频易错题重测`
     },
     charts: {
       id: 'view-charts',
-      title: `若婷初中四年全科能力进度与掌握度成长档案`,
+      title: `智学空间 · 初中四年全科能力进度与掌握度成长档案`,
       subtitle: `导出日期：${new Date().toLocaleDateString('zh-CN')} | 五四制全科跟踪看板`
     },
     syllabus: {
@@ -68,12 +68,12 @@ function getActiveTabTitleInfo() {
     },
     meso: {
       id: 'view-meso',
-      title: `若婷全科知识点检索与筛选清单`,
+      title: `智学空间 · 全科知识点检索与筛选清单`,
       subtitle: `跨学期核心考点与秒杀口诀汇总`
     },
     preview: {
       id: 'view-preview',
-      title: `若婷科学预习舱 · 一课一策课前预习与质量验收单`,
+      title: `智学空间科学预习舱 · 一课一策课前预习与质量验收单`,
       subtitle: `含本课专属预习步骤、真实避坑排雷、合书三连自检、典型例题与验收快测`
     }
   };
@@ -158,7 +158,7 @@ function buildUniversalA4PrintDocument(bodyHtml, docTitle, docSubtitle) {
     <h1>${docTitle}</h1>
     <div class="u-doc-meta">
       <span>📌 ${docSubtitle}</span>
-      <span>👧 使用人：若婷 | 📅 日期：${dateStr} | ✍️ 复盘签字：__________</span>
+      <span>👤 姓名：${(window.SimpleDocx && window.SimpleDocx.getStudentName()) || '________'} | 📅 日期：${dateStr} | ✍️ 复盘签字：__________</span>
     </div>
   </div>
   <div class="u-doc-body">
@@ -1101,7 +1101,7 @@ function renderCustomQBankView() {
       <div class="qbank-hero-header">
         <div>
           <div class="ahb-eyebrow">📚 可添加扩充 · 全科统一检索 · 带固定解题步骤打印导出 · 自动融入单元组卷</div>
-          <h2 class="ahb-title">若婷专属全科可添加题库 & 打印中心</h2>
+          <h2 class="ahb-title">智学空间 · 全科可添加题库 & 打印中心</h2>
           <p class="ahb-sub">支持随时录入<strong>学校周测好题、老师补充母题、考前押题或错题变式</strong>（自动同步写入 Obsidian 笔记并融入「🖨️ 组卷打印」）。当前已收录自定义扩充题 <strong>${customCount}</strong> 道，系统总题库 <strong>${totalUnifiedCount.toLocaleString()}</strong> 道。</p>
         </div>
         <div class="qbank-top-btns no-print">
@@ -1235,13 +1235,16 @@ function renderCustomQBankView() {
     </div>
   `;
   if (typeof renderMathInContainer === 'function') renderMathInContainer(container);
+  if (window.ZxRouter && typeof window.ZxRouter.sync === 'function') {
+    window.ZxRouter.sync();
+  }
 }
 
 function renderAddQuestionDrawerHtml(pre, subjList) {
   return `
     <div class="qbank-add-drawer no-print">
       <div class="qad-title-row">
-        <h3>➕ 录入新题目到若婷专属题库（自动同步 Obsidian 笔记 & 单元组卷池）</h3>
+        <h3>➕ 录入新题目到我的专属题库（自动同步到云端账号 & 单元组卷池）</h3>
         <button class="zen-btn-sm" onclick="window.QBANK_STATE.showAddDrawer=false; renderCustomQBankView();">✖ 关闭</button>
       </div>
       <div class="qad-form-grid">
@@ -1303,7 +1306,7 @@ function renderAddQuestionDrawerHtml(pre, subjList) {
         </div>
         <div class="qad-field">
           <label>💡 详细解析与防坑提醒</label>
-          <textarea id="nq-exp" rows="2" placeholder="写出具体推导过程及若婷容易踩坑的注意点..."></textarea>
+          <textarea id="nq-exp" rows="2" placeholder="写出具体推导过程及容易踩坑的注意点..."></textarea>
         </div>
       </div>
 
@@ -1541,7 +1544,7 @@ function practiceFilteredQBankOnline() {
     queue,
     all[0].subject || '数学',
     all[0].semester || '初一上',
-    `若婷专属题库在线闯关 (${queue.length}题)`,
+    `智学空间题库在线闯关 (${queue.length}题)`,
     '先识别【考题形式与题眼信号】➔ 再套【固定解题步骤 SOP】➔ 最后逆向防坑核查！'
   );
 }
@@ -1549,7 +1552,7 @@ function practiceFilteredQBankOnline() {
 function buildFormattedQBankPrintHtml(answerMode) {
   const st = window.QBANK_STATE;
   const list = getFilteredQuestionsForQBank().slice(0, st.limitCount || 30);
-  const title = `若婷专属题库精选训练卷（${st.subject === 'ALL' ? '九科综合' : st.subject} · ${st.semester === 'ALL' ? '全学期' : st.semester}）`;
+  const title = `智学空间题库精选训练卷（${st.subject === 'ALL' ? '九科综合' : st.subject} · ${st.semester === 'ALL' ? '全学期' : st.semester}）`;
   const modeName = answerMode === 'inline' ? '讲义背诵版（每题紧跟答案与固定解题步骤 SOP）' : (answerMode === 'end' ? '标准测试版（卷末附答案与固定解题步骤）' : '纯空白测试卷');
 
   let bodyHtml = `<div style="margin-bottom:12px; font-size:10pt; color:#334155;">📌 本卷共收录 <strong>${list.length}</strong> 道精选题目 | 模式：<strong>${modeName}</strong></div>`;
@@ -1626,7 +1629,7 @@ function exportFilteredQBankWord(answerMode) {
   const list = getFilteredQuestionsForQBank().slice(0, st.limitCount || 30);
   const subjLbl = st.subject === 'ALL' ? '九科综合' : st.subject;
   const semLbl = st.semester === 'ALL' ? '全学期' : st.semester;
-  const title = `若婷专属题库精选训练卷（${subjLbl} · ${semLbl}）`;
+  const title = `智学空间题库精选训练卷（${subjLbl} · ${semLbl}）`;
   const modeName = mode === 'inline'
     ? '讲义背诵版（每题紧跟答案与固定解题步骤 SOP）'
     : (mode === 'end' ? '标准测试版（卷末独立附答案与步骤详解）' : '纯空白测试卷');
@@ -1641,7 +1644,7 @@ function exportFilteredQBankWord(answerMode) {
   parts.push(...docHeader(
     title,
     `共收录 ${list.length} 道精选题目   |   ${modeName}`,
-    `日期：${todayStr}     姓名：若婷     家长签字：____________`
+    `日期：${todayStr}     姓名：${(window.SimpleDocx && window.SimpleDocx.getStudentName()) || '____________'}     家长签字：____________`
   ));
 
   parts.push(secHead('一', '精选靶向训练题', `共 ${list.length} 题 · 选择题已自动智能横排`));
@@ -1696,7 +1699,7 @@ function exportFilteredQBankWord(answerMode) {
 function exportFilteredQBankMd() {
   const st = window.QBANK_STATE;
   const list = getFilteredQuestionsForQBank().slice(0, st.limitCount || 30);
-  const title = `若婷专属题库导出（${st.subject === 'ALL' ? '九科综合' : st.subject}）`;
+  const title = `智学空间题库导出（${st.subject === 'ALL' ? '九科综合' : st.subject}）`;
   let md = `# ${title}\n\n> 导出时间：${new Date().toLocaleString('zh-CN')} | 题量：${list.length} 道\n\n---\n\n`;
   list.forEach((item, idx) => {
     md += `### ${idx + 1}. [${item.subject} · ${item.semester} · ${item.pointTitle}] （${item.archetype}）\n\n`;

@@ -1,14 +1,14 @@
 // ============================================================================
 // 🔤 英语自然拼读与 48 国际音标全息点读闯关舱 (Phonics & 48 IPA Studio)
-// 专为鲁教版五四制初一上（六年级·王若婷）定制：
+// 专为鲁教版五四制初中英语同步定制：
 // 1. 48 国际音标全息点读墙（20元音 + 28辅音·清浊成对对比 + 音标显微镜口型秘籍）
 // 2. 自然拼读 5 大黄金法则（Magic E 开闭音节、元音组合、R控制音、辅音连缀）
-// 3. 若婷 10.21 听写错词「拆音节积木工坊」（14个真实错词音形拆解 + 一键听写）
+// 3. 高频听写易错词「拆音节积木工坊」（14个典型易错词音形拆解 + 一键听写）
 // 4. 26 字母「7 大音素家族」归类与冠词 a/an 考题防坑（Bridging Unit 1 必考）
 // 5. 辨音与自然拼读闪电闯关（中考/周测画线部分辨音专项）
 // ============================================================================
 
-const PHONICS_MASTERED_STORAGE_KEY = 'RUOTING_PHONICS_MASTERED_IPA_V1';
+const PHONICS_MASTERED_STORAGE_KEY = 'ZX_PHONICS_MASTERED_IPA_V1';
 
 function loadMasteredIpaSet() {
   try {
@@ -31,7 +31,7 @@ function ensurePhonicsState() {
       subTab: 'ipa', // 'ipa' | 'rules' | 'workshop' | 'letters' | 'challenge'
       voice: 'en-US-AnaNeural', // 'en-US-AnaNeural' | 'en-GB-SoniaNeural' | 'zh-CN-XiaoyiNeural'
       slowMode: false, // false = 原速 | true = 慢速拆音跟读 (-22%)
-      selectedIpaSymbol: '/θ/', // 默认聚焦若婷 9.23 周测易错音标 /θ/
+      selectedIpaSymbol: '/θ/', // 默认聚焦周测高频易错音标 /θ/
       ipaCategoryFilter: 'ALL', // 'ALL' | 'VOWEL_LONG' | 'VOWEL_SHORT' | 'DIPHTHONG' | 'CONSONANT_PAIR' | 'CONSONANT_OTHER'
       selectedWorkshopIdx: 0,
       masteredIpa: masteredSet,
@@ -133,7 +133,7 @@ function prewarmPhonicsWords(wordsArray) {
 
 // ============================================================================
 // 📊 48 国际音标全量权威数据库（20 元音 + 28 辅音）
-// 每个音标包含：符号、分类、名称、发音锚点词、口型秘籍、常见字母组合、3个课本例词、若婷专属防坑提示
+// 每个音标包含：符号、分类、名称、发音锚点词、口型秘籍、常见字母组合、3个课本例词、高频拼写防坑提示
 // ============================================================================
 
 const IPA_48_DATA = [
@@ -146,7 +146,7 @@ const IPA_48_DATA = [
     cueSpeech: 'ee. green. keep. see.',
     graphemes: 'ee, ea, e, ie',
     mouthTip: '嘴角向两边用力拉开像微笑，舌尖抵下齿背，声音长而饱满（注意末尾有两点长音符号 ː）。',
-    ruotingTip: '若婷二默把 green 写成 grea！记住 gr + ee(/iː/) + n，双 e 笑眯眯发长音 /iː/！',
+    studyTip: '高频易错：切勿把 green 误写成 grea！记住 gr + ee(/iː/) + n，双 e 笑眯眯发长音 /iː/！',
     words: [
       { word: 'green', highlight: 'gr[ee]n', ipa: '/ɡriːn/', cn: '绿色' },
       { word: 'keep', highlight: 'k[ee]p', ipa: '/kiːp/', cn: '保持' },
@@ -161,7 +161,7 @@ const IPA_48_DATA = [
     cueSpeech: 'ah. car. class. start.',
     graphemes: 'ar, a, al',
     mouthTip: '口腔打开到最大，舌身平放后缩，就像医生检查嗓子时让你发出的长音“啊——”。',
-    ruotingTip: '字母 R 单独读就是 /ɑː/！单词里看到 ar 组合（如 car, card, start）十有八九发 /ɑː/。',
+    studyTip: '字母 R 单独读就是 /ɑː/！单词里看到 ar 组合（如 car, card, start）十有八九发 /ɑː/。',
     words: [
       { word: 'class', highlight: 'cl[a]ss', ipa: '/klɑːs/', cn: '班级' },
       { word: 'start', highlight: 'st[ar]t', ipa: '/stɑːt/', cn: '开始' },
@@ -176,7 +176,7 @@ const IPA_48_DATA = [
     cueSpeech: 'or. morning. four. door.',
     graphemes: 'or, al, au, oor, our',
     mouthTip: '双唇收得又小又圆并向前突出，舌身后缩，发出长而浑厚的“奥——”音。',
-    ruotingTip: 'Good morning 的 or 就发 /ɔː/；注意 our 在重读时发 /ɔː/ (four)，但在词尾弱读如 colour 中发 /ə/！',
+    studyTip: 'Good morning 的 or 就发 /ɔː/；注意 our 在重读时发 /ɔː/ (four)，但在词尾弱读如 colour 中发 /ə/！',
     words: [
       { word: 'morning', highlight: 'm[or]ning', ipa: '/ˈmɔːnɪŋ/', cn: '早晨' },
       { word: 'four', highlight: 'f[our]', ipa: '/fɔː(r)/', cn: '数字四' },
@@ -191,7 +191,7 @@ const IPA_48_DATA = [
     cueSpeech: 'oo. schoolbag. blue. ruler.',
     graphemes: 'oo, u, ue, ui',
     mouthTip: '双唇收圆并拢向前突出（像吹口哨），舌身后缩，声音拉长“呜——”。',
-    ruotingTip: '🔥 若婷高频错词点！schoolbag 中间是双 oo 发 /uː/；blue 结尾是 ue 发 /uː/（千万别颠倒写成 bule！）。',
+    studyTip: '🔥 高频易错拼写点！schoolbag 中间是双 oo 发 /uː/；blue 结尾是 ue 发 /uː/（千万别颠倒写成 bule！）。',
     words: [
       { word: 'schoolbag', highlight: 'sch[oo]lbag', ipa: '/ˈskuːlbæɡ/', cn: '书包' },
       { word: 'blue', highlight: 'bl[ue]', ipa: '/bluː/', cn: '蓝色' },
@@ -206,7 +206,7 @@ const IPA_48_DATA = [
     cueSpeech: 'er. her. bird. first.',
     graphemes: 'er, ir, ur, ear, or',
     mouthTip: '双唇微开平展（不圆唇），舌身平放略向上抬，美音带自然卷舌。',
-    ruotingTip: '记住“三姐妹看兽医”口诀：er (her) + ir (bird/first/girl) + ur (turn) 在重读音节里统统发 /ɜː/！',
+    studyTip: '记住“三姐妹看兽医”口诀：er (her) + ir (bird/first/girl) + ur (turn) 在重读音节里统统发 /ɜː/！',
     words: [
       { word: 'first', highlight: 'f[ir]st', ipa: '/fɜːst/', cn: '第一' },
       { word: 'her', highlight: 'h[er]', ipa: '/hɜː(r)/', cn: '她的' },
@@ -223,7 +223,7 @@ const IPA_48_DATA = [
     cueSpeech: 'ih. big. sit. tidy.',
     graphemes: 'i, y, e',
     mouthTip: '比 /iː/ 嘴巴略微张开一点（约一指宽），嘴角放松不拉紧，短促有力一收即止。',
-    ruotingTip: '字母 i 在闭音节（big, pig, it, in, his）和词尾 y（tidy, hobby, family）里常发短音 /ɪ/！',
+    studyTip: '字母 i 在闭音节（big, pig, it, in, his）和词尾 y（tidy, hobby, family）里常发短音 /ɪ/！',
     words: [
       { word: 'big', highlight: 'b[i]g', ipa: '/bɪɡ/', cn: '大的' },
       { word: 'this', highlight: 'th[i]s', ipa: '/ðɪs/', cn: '这个' },
@@ -238,7 +238,7 @@ const IPA_48_DATA = [
     cueSpeech: 'eh. pen. pencil. head.',
     graphemes: 'e, ea',
     mouthTip: '上下齿间可容纳一根食指，嘴角微向两边咧开，舌尖抵下齿，短促发音。',
-    ruotingTip: '🔥 若婷易错点！① pencil 前半截就是 pen /pen/；② head 里是 ea 发短音 /e/，别写成 hat(/æ/) 或 hed！',
+    studyTip: '🔥 高频易错点！① pencil 前半截就是 pen /pen/；② head 里是 ea 发短音 /e/，别写成 hat(/æ/) 或 hed！',
     words: [
       { word: 'pencil', highlight: 'p[e]ncil', ipa: '/ˈpensl/', cn: '铅笔' },
       { word: 'head', highlight: 'h[ea]d', ipa: '/hed/', cn: '头' },
@@ -253,7 +253,7 @@ const IPA_48_DATA = [
     cueSpeech: 'aa. bag. cat. cap. black.',
     graphemes: 'a (闭音节)',
     mouthTip: '嘴巴张大（上下齿间可放两指半），嘴角同时向两边用力拉，舌尖用力抵住下齿背！',
-    ruotingTip: '这是元音字母 a 在闭音节里的标志音！schoolbag 的 bag /bæɡ/、cap /kæp/、cat /kæt/ 全是梅花音 /æ/。',
+    studyTip: '这是元音字母 a 在闭音节里的标志音！schoolbag 的 bag /bæɡ/、cap /kæp/、cat /kæt/ 全是梅花音 /æ/。',
     words: [
       { word: 'bag', highlight: 'b[a]g', ipa: '/bæɡ/', cn: '包' },
       { word: 'cap', highlight: 'c[a]p', ipa: '/kæp/', cn: '帽子' },
@@ -268,7 +268,7 @@ const IPA_48_DATA = [
     cueSpeech: 'uh. cup. some. welcome.',
     graphemes: 'u, o',
     mouthTip: '嘴巴自然半开，舌身平放，短促有力地从嗓子发出轻快的“阿”音。',
-    ruotingTip: '🔥 若婷在默写单里把 some 错写成 same(/eɪ/)！记住 some /sʌm/ 和 welcome 的 come /kʌm/ 都是 o 发短音 /ʌ/！',
+    studyTip: '🔥 常见拼写坑：切勿把 some 错写成 same(/eɪ/)！记住 some /sʌm/ 和 welcome 的 come /kʌm/ 都是 o 发短音 /ʌ/！',
     words: [
       { word: 'cup', highlight: 'c[u]p', ipa: '/kʌp/', cn: '杯子' },
       { word: 'some', highlight: 's[o]me', ipa: '/sʌm/', cn: '一些' },
@@ -283,7 +283,7 @@ const IPA_48_DATA = [
     cueSpeech: 'oh. box. dog. bottle.',
     graphemes: 'o, a(w后)',
     mouthTip: '嘴巴张大并略微收圆，比长音 /ɔː/ 开口更大且非常短促。',
-    ruotingTip: '闭音节里字母 o 的标准短音！box /bɒks/、bottle /ˈbɒtl/、dog /dɒɡ/、not /nɒt/。',
+    studyTip: '闭音节里字母 o 的标准短音！box /bɒks/、bottle /ˈbɒtl/、dog /dɒɡ/、not /nɒt/。',
     words: [
       { word: 'box', highlight: 'b[o]x', ipa: '/bɒks/', cn: '盒子' },
       { word: 'bottle', highlight: 'b[o]ttle', ipa: '/ˈbɒtl/', cn: '瓶子' },
@@ -298,7 +298,7 @@ const IPA_48_DATA = [
     cueSpeech: 'uh. book. look. good. put.',
     graphemes: 'oo(k/d前), u, oul',
     mouthTip: '双唇微微收圆（不要像 /uː/ 那样用力嘟嘴），短促有力地发“乌”。',
-    ruotingTip: '秒记口诀：“好(good)看(look)书(book)本木头(wood)脚(foot)，k 和 d 前 oo 变短音 /ʊ/！”',
+    studyTip: '秒记口诀：“好(good)看(look)书(book)本木头(wood)脚(foot)，k 和 d 前 oo 变短音 /ʊ/！”',
     words: [
       { word: 'book', highlight: 'b[oo]k', ipa: '/bʊk/', cn: '书' },
       { word: 'look', highlight: 'l[oo]k', ipa: '/lʊk/', cn: '看' },
@@ -313,7 +313,7 @@ const IPA_48_DATA = [
     cueSpeech: 'uh. colour. ruler. eraser.',
     graphemes: 'er, or, our, a, e, o (非重读)',
     mouthTip: '全身最放松的音！嘴巴微张，舌头平放正中央，轻轻叹出一声极短的“呃”。',
-    ruotingTip: '🔥 专治拼写大坑！因为词尾的 er / or / our / a 弱读都发同一个懒音 /ə/，所以 colour(col+our)、eraser(eras+er)、favorite(fa-vor-ite) 千万不能只凭读音瞎写成 er！',
+    studyTip: '🔥 专治拼写大坑！因为词尾的 er / or / our / a 弱读都发同一个懒音 /ə/，所以 colour(col+our)、eraser(eras+er)、favorite(fa-vor-ite) 千万不能只凭读音瞎写成 er！',
     words: [
       { word: 'colour', highlight: 'col[our]', ipa: '/ˈkʌlə(r)/', cn: '颜色' },
       { word: 'eraser', highlight: 'eras[er]', ipa: '/ɪˈreɪzə(r)/', cn: '橡皮' },
@@ -330,7 +330,7 @@ const IPA_48_DATA = [
     cueSpeech: 'ay. grade. name. eraser.',
     graphemes: 'a_e, ai, ay, ey',
     mouthTip: '从 /e/ 自然平滑地滑向 /ɪ/，口型由半开变小，前重后轻。',
-    ruotingTip: '🔥 若婷把 grade 写成 grate！记住 a_e 魔法开音节发 /eɪ/（grade, name, cake, lake），且 A/H/J/K 四个字母都含 /eɪ/！',
+    studyTip: '🔥 常见拼写坑：切勿把 grade 错写成 grate！记住 a_e 魔法开音节发 /eɪ/（grade, name, cake, lake），且 A/H/J/K 四个字母都含 /eɪ/！',
     words: [
       { word: 'grade', highlight: 'gr[a]d[e]', ipa: '/ɡreɪd/', cn: '年级' },
       { word: 'name', highlight: 'n[a]m[e]', ipa: '/neɪm/', cn: '名字' },
@@ -345,7 +345,7 @@ const IPA_48_DATA = [
     cueSpeech: 'eye. white. tidy. bicycle.',
     graphemes: 'i_e, y, igh, ie',
     mouthTip: '从大开口的 /a/ 滑向小开口的 /ɪ/，就像中文说“爱”但滑音更饱满。',
-    ruotingTip: '🔥 若婷把 white 写成 wite、把 tidy 写成 tiey！white 是 wh + i_e(相对开音节发/aɪ/)；tidy 是 ti(/taɪ/) + dy(/di/)！',
+    studyTip: '🔥 常见拼写坑：切勿把 white 错写成 wite、把 tidy 写成 tiey！white 是 wh + i_e(相对开音节发/aɪ/)；tidy 是 ti(/taɪ/) + dy(/di/)！',
     words: [
       { word: 'white', highlight: 'wh[i]t[e]', ipa: '/waɪt/', cn: '白色' },
       { word: 'tidy', highlight: 't[i]dy', ipa: '/ˈtaɪdi/', cn: '整洁的' },
@@ -360,7 +360,7 @@ const IPA_48_DATA = [
     cueSpeech: 'oy. boy. toy. point.',
     graphemes: 'oy, oi',
     mouthTip: '从圆唇的 /ɔ/ 平滑滑向扁唇的 /ɪ/，前重后轻。',
-    ruotingTip: '词尾常写 oy（boy, toy），词中常写 oi（point, coin, join），看到 oy/oi 秒选 /ɔɪ/！',
+    studyTip: '词尾常写 oy（boy, toy），词中常写 oi（point, coin, join），看到 oy/oi 秒选 /ɔɪ/！',
     words: [
       { word: 'boy', highlight: 'b[oy]', ipa: '/bɔɪ/', cn: '男孩' },
       { word: 'toy', highlight: 't[oy]', ipa: '/tɔɪ/', cn: '玩具' },
@@ -375,7 +375,7 @@ const IPA_48_DATA = [
     cueSpeech: 'oh. yellow. nose. go.',
     graphemes: 'o, o_e, oa, ow',
     mouthTip: '由中元音 /ə/ 滑向圆唇的 /ʊ/，嘴唇最后收圆。',
-    ruotingTip: '字母 O 的本音！那些开音节词（no, go, hello, those, nose）和词尾 ow（yellow, window）都发 /əʊ/。',
+    studyTip: '字母 O 的本音！那些开音节词（no, go, hello, those, nose）和词尾 ow（yellow, window）都发 /əʊ/。',
     words: [
       { word: 'yellow', highlight: 'yell[ow]', ipa: '/ˈjeləʊ/', cn: '黄色' },
       { word: 'those', highlight: 'th[o]s[e]', ipa: '/ðəʊz/', cn: '那些' },
@@ -390,7 +390,7 @@ const IPA_48_DATA = [
     cueSpeech: 'ow. brown. how. trousers.',
     graphemes: 'ou, ow',
     mouthTip: '从大嘴 /a/ 滑向小圆唇 /ʊ/，像不小心扎到手喊“嗷(ow)”的声音。',
-    ruotingTip: '注意区分 ow 的两种读音：在 yellow 中发 /əʊ/，但在 brown /braʊn/、how /haʊ/、now /naʊ/、cow /kaʊ/ 中发 /aʊ/！',
+    studyTip: '注意区分 ow 的两种读音：在 yellow 中发 /əʊ/，但在 brown /braʊn/、how /haʊ/、now /naʊ/、cow /kaʊ/ 中发 /aʊ/！',
     words: [
       { word: 'brown', highlight: 'br[ow]n', ipa: '/braʊn/', cn: '棕色' },
       { word: 'trousers', highlight: 'tr[ou]sers', ipa: '/ˈtraʊzəz/', cn: '裤子' },
@@ -405,7 +405,7 @@ const IPA_48_DATA = [
     cueSpeech: 'ear. year. here. near.',
     graphemes: 'ear, eer, ere',
     mouthTip: '从 /ɪ/ 迅速滑向央元音 /ə/，美音词尾带轻微卷舌。',
-    ruotingTip: '🔥 若婷听写把 year 写成 yare！记住 y + ear(耳朵 /ɪə/) = year(年)！',
+    studyTip: '🔥 常见拼写坑：切勿把 year 错写成 yare！记住 y + ear(耳朵 /ɪə/) = year(年)！',
     words: [
       { word: 'year', highlight: 'y[ear]', ipa: '/jɪə(r)/', cn: '年/岁' },
       { word: 'ear', highlight: '[ear]', ipa: '/ɪə(r)/', cn: '耳朵' },
@@ -420,7 +420,7 @@ const IPA_48_DATA = [
     cueSpeech: 'air. chair. where. hair.',
     graphemes: 'air, ere, ear, are',
     mouthTip: '从半开的 /e/ 滑向央元音 /ə/。',
-    ruotingTip: '🔥 若婷两个错词都在这！① chair = ch + air(空气 /eə/)，别写成 chlir；② where = wh + ere(/eə/)，绝不能把 r 写到 e 前面变成 whrer！',
+    studyTip: '🔥 两大高频易错词都在这！① chair = ch + air(空气 /eə/)，别写成 chlir；② where = wh + ere(/eə/)，绝不能把 r 写到 e 前面变成 whrer！',
     words: [
       { word: 'chair', highlight: 'ch[air]', ipa: '/tʃeə(r)/', cn: '椅子' },
       { word: 'where', highlight: 'wh[ere]', ipa: '/weə(r)/', cn: '在哪里' },
@@ -435,7 +435,7 @@ const IPA_48_DATA = [
     cueSpeech: 'oor. sure. tour. poor.',
     graphemes: 'ure, our, oor',
     mouthTip: '从圆唇短音 /ʊ/ 滑向央元音 /ə/。',
-    ruotingTip: '初中常考三个词：sure /ʃʊə/（当然）、tour /tʊə/（旅行）、poor /pʊə/（贫穷的/可怜的）。',
+    studyTip: '初中常考三个词：sure /ʃʊə/（当然）、tour /tʊə/（旅行）、poor /pʊə/（贫穷的/可怜的）。',
     words: [
       { word: 'sure', highlight: 's[ure]', ipa: '/ʃʊə(r)/', cn: '当然/确信' },
       { word: 'tour', highlight: 't[our]', ipa: '/tʊə(r)/', cn: '旅行' },
@@ -453,7 +453,7 @@ const IPA_48_DATA = [
     cueSpeech: 'p. pencil. pen. cap.',
     graphemes: 'p, pp',
     mouthTip: '双唇紧闭憋住一口气，然后突然张开让气流冲出，手摸喉咙完全不震动（只有气流声）。',
-    ruotingTip: 'pencil = pen(/pen/) + cil(/sl/)，开头就是清脆的爆破音 /p/！',
+    studyTip: 'pencil = pen(/pen/) + cil(/sl/)，开头就是清脆的爆破音 /p/！',
     words: [
       { word: 'pencil', highlight: '[p]encil', ipa: '/ˈpensl/', cn: '铅笔' },
       { word: 'cap', highlight: 'ca[p]', ipa: '/kæp/', cn: '帽子' },
@@ -470,7 +470,7 @@ const IPA_48_DATA = [
     cueSpeech: 'b. blue. bag. book.',
     graphemes: 'b, bb',
     mouthTip: '口型与 /p/ 完全一样（双唇紧闭再冲开），但发声瞬间声带用力震动（手摸喉咙有明显麻麻感）。',
-    ruotingTip: 'blue = bl(/bl/) + ue(/uː/)，bag = b + a + g。',
+    studyTip: 'blue = bl(/bl/) + ue(/uː/)，bag = b + a + g。',
     words: [
       { word: 'blue', highlight: '[b]lue', ipa: '/bluː/', cn: '蓝色' },
       { word: 'bag', highlight: '[b]ag', ipa: '/bæɡ/', cn: '包' },
@@ -487,7 +487,7 @@ const IPA_48_DATA = [
     cueSpeech: 't. tidy. white. table.',
     graphemes: 't, tt',
     mouthTip: '舌尖紧贴上齿龈憋气，突然弹开让气流喷出，声带不振动。',
-    ruotingTip: '🔥 若婷把 grade 写成了 grate！一定要摸喉咙区分词尾清辅音 /t/(white, kite) 和浊辅音 /d/(grade, red, head)！',
+    studyTip: '🔥 常见拼写坑：切勿把 grade 错写成 grate！一定要摸喉咙区分词尾清辅音 /t/(white, kite) 和浊辅音 /d/(grade, red, head)！',
     words: [
       { word: 'tidy', highlight: '[t]idy', ipa: '/ˈtaɪdi/', cn: '整洁的' },
       { word: 'white', highlight: 'whi[t]e', ipa: '/waɪt/', cn: '白色' },
@@ -504,7 +504,7 @@ const IPA_48_DATA = [
     cueSpeech: 'd. grade. head. tidy.',
     graphemes: 'd, dd',
     mouthTip: '舌尖位置与 /t/ 完全一致，弹开时声带振动。',
-    ruotingTip: '🔥 若婷错词 grade (gr-ade)、head (h-ea-d)、tidy (ti-dy) 里全都有浊辅音 /d/！',
+    studyTip: '🔥 高频易错词 grade (gr-ade)、head (h-ea-d)、tidy (ti-dy) 里全都有浊辅音 /d/！',
     words: [
       { word: 'grade', highlight: 'gra[d]e', ipa: '/ɡreɪd/', cn: '年级' },
       { word: 'head', highlight: 'hea[d]', ipa: '/hed/', cn: '头' },
@@ -521,7 +521,7 @@ const IPA_48_DATA = [
     cueSpeech: 'k. keep. colour. schoolbag.',
     graphemes: 'k, c, ck, ch(school)',
     mouthTip: '舌根抬高顶住软腭憋气，突然放开冲出气流，声带不振动。',
-    ruotingTip: '🔥 重点记住：schoolbag 的 sch 里，ch 发 /k/，连起来读 /sk/（且不可漏掉 c 写成 shoolbag）！',
+    studyTip: '🔥 重点记住：schoolbag 的 sch 里，ch 发 /k/，连起来读 /sk/（且不可漏掉 c 写成 shoolbag）！',
     words: [
       { word: 'colour', highlight: '[c]olour', ipa: '/ˈkʌlə(r)/', cn: '颜色' },
       { word: 'keep', highlight: '[k]eep', ipa: '/kiːp/', cn: '保持' },
@@ -538,7 +538,7 @@ const IPA_48_DATA = [
     cueSpeech: 'g. green. grade. bag.',
     graphemes: 'g, gg',
     mouthTip: '口型舌位与 /k/ 相同，爆破时声带用力振动。',
-    ruotingTip: 'green (gr-ee-n) 和 grade (gr-a_e-d) 开头都是辅音连缀 gr- /ɡr/！',
+    studyTip: 'green (gr-ee-n) 和 grade (gr-a_e-d) 开头都是辅音连缀 gr- /ɡr/！',
     words: [
       { word: 'green', highlight: '[g]reen', ipa: '/ɡriːn/', cn: '绿色' },
       { word: 'grade', highlight: '[g]rade', ipa: '/ɡreɪd/', cn: '年级' },
@@ -555,7 +555,7 @@ const IPA_48_DATA = [
     cueSpeech: 'f. favorite. fine. four.',
     graphemes: 'f, ff, ph, gh',
     mouthTip: '上门牙轻轻咬住下嘴唇内侧，让气流从唇齿缝隙吹出，声带不振动。',
-    ruotingTip: 'favorite 第一音节 fa- /ˈfeɪ/ 或 /ˈfæ/，第二个音节 -vor- 则是唇齿浊辅音 /v/！',
+    studyTip: 'favorite 第一音节 fa- /ˈfeɪ/ 或 /ˈfæ/，第二个音节 -vor- 则是唇齿浊辅音 /v/！',
     words: [
       { word: 'favorite', highlight: '[f]avorite', ipa: '/ˈfeɪvərɪt/', cn: '最喜爱的' },
       { word: 'fine', highlight: '[f]ine', ipa: '/faɪn/', cn: '健康的' },
@@ -572,7 +572,7 @@ const IPA_48_DATA = [
     cueSpeech: 'v. favorite. five. very.',
     graphemes: 'v, ve',
     mouthTip: '同样是上牙轻咬下唇，吹气同时声带振动（嘴唇会感到微微发麻，绝不能读成 /w/！）。',
-    ruotingTip: '🔥 若婷把 favorite 写成 fevoret！按三音节拆开：fa + vor(/vər/) + ite，中间是 v-o-r！',
+    studyTip: '🔥 常见拼写坑：切勿把 favorite 错写成 fevoret！按三音节拆开：fa + vor(/vər/) + ite，中间是 v-o-r！',
     words: [
       { word: 'favorite', highlight: 'fa[v]orite', ipa: '/ˈfeɪvərɪt/', cn: '最喜爱的' },
       { word: 'five', highlight: 'fi[v]e', ipa: '/faɪv/', cn: '五' },
@@ -589,7 +589,7 @@ const IPA_48_DATA = [
     cueSpeech: 'th. thank. three. thing.',
     graphemes: 'th (实词/数词居多)',
     mouthTip: '舌尖微微伸出上下门牙之间（轻轻咬住舌尖），吹气让气流从舌齿缝隙嘶嘶吹出，声带不振动！',
-    ruotingTip: '🚨 9.23周测原题高频考点！th 发清音 /θ/ 常见于：three(3)、thank(感谢)、thing(事情)、think(想)、math(数学)、mouth(嘴)！',
+    studyTip: '🚨 周测原题高频考点！th 发清音 /θ/ 常见于：three(3)、thank(感谢)、thing(事情)、think(想)、math(数学)、mouth(嘴)！',
     words: [
       { word: 'thank', highlight: '[th]ank', ipa: '/θæŋk/', cn: '感谢' },
       { word: 'three', highlight: '[th]ree', ipa: '/θriː/', cn: '三' },
@@ -606,7 +606,7 @@ const IPA_48_DATA = [
     cueSpeech: 'th. this. that. those. mother.',
     graphemes: 'th (代词/冠词/亲属词)',
     mouthTip: '同样舌尖微伸上下齿间轻咬，吹气同时声带用力振动（舌尖会感觉麻麻的）！',
-    ruotingTip: '🚨 9.23周测辨音秒杀口诀：“代词冠词加亲属，th 统统发浊音 /ð/！”——this, that, these, those, the, they, them, mother, father, brother 全是 /ð/！',
+    studyTip: '🚨 辨音秒杀口诀：“代词冠词加亲属，th 统统发浊音 /ð/！”——this, that, these, those, the, they, them, mother, father, brother 全是 /ð/！',
     words: [
       { word: 'this', highlight: '[th]is', ipa: '/ðɪs/', cn: '这个' },
       { word: 'those', highlight: '[th]ose', ipa: '/ðəʊz/', cn: '那些' },
@@ -623,7 +623,7 @@ const IPA_48_DATA = [
     cueSpeech: 's. pencil. some. schoolbag.',
     graphemes: 's, ss, c(在e/i/y前)',
     mouthTip: '上下齿自然靠近，舌尖接近齿龈，气流从窄缝中挤出“嘶——”声，声带不振。',
-    ruotingTip: '🔥 若婷把 pencil 写成 penit/pienco！为什么 pencil 中间是字母 c 却发 /s/？因为自然拼读铁律：“字母 c 遇到 e / i / y 时发 /s/ 音（pencil, nice, bicycle, city）”！',
+    studyTip: '🔥 同学把 pencil 写成 penit/pienco！为什么 pencil 中间是字母 c 却发 /s/？因为自然拼读铁律：“字母 c 遇到 e / i / y 时发 /s/ 音（pencil, nice, bicycle, city）”！',
     words: [
       { word: 'pencil', highlight: 'pen[c]il', ipa: '/ˈpensl/', cn: '铅笔' },
       { word: 'some', highlight: '[s]ome', ipa: '/sʌm/', cn: '一些' },
@@ -640,7 +640,7 @@ const IPA_48_DATA = [
     cueSpeech: 'z. zoo. zero. eraser. keys.',
     graphemes: 'z, s(元音间/浊音后词尾)',
     mouthTip: '口型舌位与 /s/ 相同，发音时声带强烈振动（像小蜜蜂嗡嗡飞）。',
-    ruotingTip: '名词变复数加 -s：在清辅音后读 /s/ (books, caps)，在元音和浊辅音后读 /z/ (pens, bags, keys, chairs)！',
+    studyTip: '名词变复数加 -s：在清辅音后读 /s/ (books, caps)，在元音和浊辅音后读 /z/ (pens, bags, keys, chairs)！',
     words: [
       { word: 'eraser', highlight: 'era[s]er', ipa: '/ɪˈreɪzə(r)/', cn: '橡皮' },
       { word: 'keys', highlight: 'key[s]', ipa: '/kiːz/', cn: '钥匙(复数)' },
@@ -657,7 +657,7 @@ const IPA_48_DATA = [
     cueSpeech: 'sh. she. ship. English.',
     graphemes: 'sh, s(sure), ti(tion)',
     mouthTip: '双唇略微向前翘起，舌身抬向硬腭，发出让别人安静的“嘘(sh)——”音，声带不振。',
-    ruotingTip: '🔥 区分 sh(/ʃ/) 和 sch(/sk/)：she, shoes, English 是 sh；而 schoolbag 是 s + ch(/k/) = sch！',
+    studyTip: '🔥 区分 sh(/ʃ/) 和 sch(/sk/)：she, shoes, English 是 sh；而 schoolbag 是 s + ch(/k/) = sch！',
     words: [
       { word: 'she', highlight: '[sh]e', ipa: '/ʃiː/', cn: '她' },
       { word: 'English', highlight: 'Engli[sh]', ipa: '/ˈɪŋɡlɪʃ/', cn: '英语' },
@@ -674,7 +674,7 @@ const IPA_48_DATA = [
     cueSpeech: 'zh. usually. pleasure. television.',
     graphemes: 's(在u/i前), si(sion)',
     mouthTip: '口型与 /ʃ/ 完全相同（双唇微翘），同时声带振动（近似中文“日”但舌头不抵齿龈）。',
-    ruotingTip: '记住三个高频代表词：usually /ˈjuːʒuəli/（通常）、pleasure /ˈpleʒə/（愉快）、television /ˈtelɪvɪʒn/（电视）。',
+    studyTip: '记住三个高频代表词：usually /ˈjuːʒuəli/（通常）、pleasure /ˈpleʒə/（愉快）、television /ˈtelɪvɪʒn/（电视）。',
     words: [
       { word: 'usually', highlight: 'u[s]ually', ipa: '/ˈjuːʒuəli/', cn: '通常' },
       { word: 'pleasure', highlight: 'plea[s]ure', ipa: '/ˈpleʒə(r)/', cn: '愉快/荣幸' },
@@ -691,7 +691,7 @@ const IPA_48_DATA = [
     cueSpeech: 'ch. chair. China. teacher.',
     graphemes: 'ch, tch',
     mouthTip: '舌尖先顶住上齿龈憋气，然后微微松开擦出“吃(ch)”的气流声，声带不振动。',
-    ruotingTip: '🔥 若婷把 chair 写成 chlir！chair 就是 ch(/tʃ/) + air(/eə/ 空气)，另外 watch 变复数要加 -es 变成 watches！',
+    studyTip: '🔥 同学把 chair 写成 chlir！chair 就是 ch(/tʃ/) + air(/eə/ 空气)，另外 watch 变复数要加 -es 变成 watches！',
     words: [
       { word: 'chair', highlight: '[ch]air', ipa: '/tʃeə(r)/', cn: '椅子' },
       { word: 'China', highlight: '[Ch]ina', ipa: '/ˈtʃaɪnə/', cn: '中国' },
@@ -708,7 +708,7 @@ const IPA_48_DATA = [
     cueSpeech: 'j. orange. jacket. page.',
     graphemes: 'j, g(在e/i/y前), dge',
     mouthTip: '口型与 /tʃ/ 相同，破擦瞬间声带振动（字母 J j /dʒeɪ/ 和 G g /dʒiː/ 都含此音）。',
-    ruotingTip: '字母 g 遇到 e/i/y 时常发 /dʒ/，如 orange /ˈɒrɪndʒ/、page /peɪdʒ/、geography(地理)！',
+    studyTip: '字母 g 遇到 e/i/y 时常发 /dʒ/，如 orange /ˈɒrɪndʒ/、page /peɪdʒ/、geography(地理)！',
     words: [
       { word: 'orange', highlight: 'oran[ge]', ipa: '/ˈɒrɪndʒ/', cn: '橙色/橙子' },
       { word: 'jacket', highlight: '[j]acket', ipa: '/ˈdʒækɪt/', cn: '夹克衫' },
@@ -725,7 +725,7 @@ const IPA_48_DATA = [
     cueSpeech: 'tr. tree. trousers. country.',
     graphemes: 'tr',
     mouthTip: '双唇微微撅起，舌尖翘起顶住上齿龈后部再冲开，发出清脆的“戳(tr)”气音。',
-    ruotingTip: '🔥 若婷 10.21 听写卷里 country(国家) 留了空白！拆音节记忆：coun(/kʌn/) + try(/tri/)，后面就是 tr + y！',
+    studyTip: '🔥 高频难拼词 country(国家)：拆音节记忆：coun(/kʌn/) + try(/tri/)，后面就是 tr + y！',
     words: [
       { word: 'country', highlight: 'coun[tr]y', ipa: '/ˈkʌntri/', cn: '国家' },
       { word: 'trousers', highlight: '[tr]ousers', ipa: '/ˈtraʊzəz/', cn: '裤子' },
@@ -742,7 +742,7 @@ const IPA_48_DATA = [
     cueSpeech: 'dr. dress. draw. drive.',
     graphemes: 'dr',
     mouthTip: '口型与 /tr/ 一致，双唇微翘，发声时声带振动。',
-    ruotingTip: '见 dr 组合必发 /dr/：dress（连衣裙）、draw（画画）、drink（喝）、driver（司机）。',
+    studyTip: '见 dr 组合必发 /dr/：dress（连衣裙）、draw（画画）、drink（喝）、driver（司机）。',
     words: [
       { word: 'dress', highlight: '[dr]ess', ipa: '/dres/', cn: '连衣裙' },
       { word: 'draw', highlight: '[dr]aw', ipa: '/drɔː/', cn: '画画' },
@@ -759,7 +759,7 @@ const IPA_48_DATA = [
     cueSpeech: 'ts. cats. hats. carrots.',
     graphemes: 'ts, tes',
     mouthTip: '舌尖先抵上齿龈做 /t/，紧接着滑向 /s/，短促清脆（像中文“次”的气声）。',
-    ruotingTip: '以 t 结尾的名词变复数加 s 时，t + s 合起来一口气读作 /ts/（cats, hats, carrots, plants）！',
+    studyTip: '以 t 结尾的名词变复数加 s 时，t + s 合起来一口气读作 /ts/（cats, hats, carrots, plants）！',
     words: [
       { word: 'cats', highlight: 'ca[ts]', ipa: '/kæts/', cn: '猫(复数)' },
       { word: 'carrots', highlight: 'carro[ts]', ipa: '/ˈkærəts/', cn: '胡萝卜(复数)' },
@@ -776,7 +776,7 @@ const IPA_48_DATA = [
     cueSpeech: 'ds. birds. friends. beds.',
     graphemes: 'ds, des',
     mouthTip: '口型与 /ts/ 相同，声带振动（像中文“资”的浊音）。',
-    ruotingTip: '以 d 结尾的名词变复数加 s 时，d + s 合起来读作 /dz/（birds, friends, beds, cards）！',
+    studyTip: '以 d 结尾的名词变复数加 s 时，d + s 合起来读作 /dz/（birds, friends, beds, cards）！',
     words: [
       { word: 'friends', highlight: 'frien[ds]', ipa: '/frendz/', cn: '朋友(复数)' },
       { word: 'birds', highlight: 'bir[ds]', ipa: '/bɜːdz/', cn: '鸟(复数)' },
@@ -793,7 +793,7 @@ const IPA_48_DATA = [
     cueSpeech: 'm. morning. some. welcome.',
     graphemes: 'm, mm, mb',
     mouthTip: '双唇紧闭，软腭下垂，让气流从鼻腔哼出“呣(m)——”声，声带振动。',
-    ruotingTip: '在词首读“摸”(morning, map)，在词尾要双唇紧闭发鼻音“呣”(some, welcome, name, time)！',
+    studyTip: '在词首读“摸”(morning, map)，在词尾要双唇紧闭发鼻音“呣”(some, welcome, name, time)！',
     words: [
       { word: 'welcome', highlight: 'welco[m]e', ipa: '/ˈwelkəm/', cn: '欢迎' },
       { word: 'some', highlight: 'so[m]e', ipa: '/sʌm/', cn: '一些' },
@@ -808,7 +808,7 @@ const IPA_48_DATA = [
     cueSpeech: 'n. pencil. green. fine.',
     graphemes: 'n, nn, kn',
     mouthTip: '双唇微开（不要闭嘴！），舌尖紧贴上齿龈，气流从鼻腔哼出“嗯(n)”。',
-    ruotingTip: 'pencil 的 pen、green 的词尾 n、fine 的词尾 ne 全是舌尖顶上齿龈的 /n/！',
+    studyTip: 'pencil 的 pen、green 的词尾 n、fine 的词尾 ne 全是舌尖顶上齿龈的 /n/！',
     words: [
       { word: 'green', highlight: 'gree[n]', ipa: '/ɡriːn/', cn: '绿色' },
       { word: 'pencil', highlight: 'pe[n]cil', ipa: '/ˈpensl/', cn: '铅笔' },
@@ -823,7 +823,7 @@ const IPA_48_DATA = [
     cueSpeech: 'ng. greeting. morning. English.',
     graphemes: 'ng, n(在k/g前)',
     mouthTip: '嘴巴微开，舌根抬起贴住软腭，气流从鼻腔深处发出后鼻音“昂(ng)”。',
-    ruotingTip: '🔥 若婷 10.21 听写卷里 greeting(问候) 不会拼！拆开记：greet(问候 /ɡriːt/) + ing(/ɪŋ/) = greeting！',
+    studyTip: '🔥 高频难拼词 greeting(问候)：拆开记：greet(问候 /ɡriːt/) + ing(/ɪŋ/) = greeting！',
     words: [
       { word: 'greeting', highlight: 'greeti[ng]', ipa: '/ˈɡriːtɪŋ/', cn: '问候/招呼' },
       { word: 'morning', highlight: 'morni[ng]', ipa: '/ˈmɔːnɪŋ/', cn: '早晨' },
@@ -838,7 +838,7 @@ const IPA_48_DATA = [
     cueSpeech: 'h. head. hello. who.',
     graphemes: 'h, wh(在o前)',
     mouthTip: '嘴巴自然张开，像冬天对着手心哈暖气一样轻轻呵出气流，声带不振动。',
-    ruotingTip: '注意 wh 组合：大多数时候发 /w/ (where, what, white)，但遇到 o 时发 /h/ (who /huː/, whose /huːz/)！',
+    studyTip: '注意 wh 组合：大多数时候发 /w/ (where, what, white)，但遇到 o 时发 /h/ (who /huː/, whose /huːz/)！',
     words: [
       { word: 'head', highlight: '[h]ead', ipa: '/hed/', cn: '头' },
       { word: 'hello', highlight: '[h]ello', ipa: '/həˈləʊ/', cn: '你好' },
@@ -853,7 +853,7 @@ const IPA_48_DATA = [
     cueSpeech: 'l. blue. schoolbag. pencil.',
     graphemes: 'l, ll',
     mouthTip: '元音前读“勒”(look, blue)；元音后或词尾舌尖抵住上齿龈，发出浑厚的“欧(l)”音（school, pencil, bottle）。',
-    ruotingTip: '🔥 若婷错词重灾区！① schoolbag 别把 l 写到 oo 前面变成 schloobag；② blue 是 b-l-u-e，别把 l 写到 u 后面变成 bule；③ pencil 结尾是 c-i-l，别漏掉 l！',
+    studyTip: '🔥 拼写易错重灾区！① schoolbag 别把 l 写到 oo 前面变成 schloobag；② blue 是 b-l-u-e，别把 l 写到 u 后面变成 bule；③ pencil 结尾是 c-i-l，别漏掉 l！',
     words: [
       { word: 'schoolbag', highlight: 'schoo[l]bag', ipa: '/ˈskuːlbæɡ/', cn: '书包' },
       { word: 'blue', highlight: 'b[l]ue', ipa: '/bluː/', cn: '蓝色' },
@@ -868,7 +868,7 @@ const IPA_48_DATA = [
     cueSpeech: 'r. ruler. red. grade.',
     graphemes: 'r, rr, wr',
     mouthTip: '舌尖向上卷起（不要碰到上颚），双唇微微拢圆向前突出，声带振动。',
-    ruotingTip: '辅音连缀 gr- (green, grade)、br- (brown) 都要快速滑过 /r/！',
+    studyTip: '辅音连缀 gr- (green, grade)、br- (brown) 都要快速滑过 /r/！',
     words: [
       { word: 'ruler', highlight: '[r]uler', ipa: '/ˈruːlə(r)/', cn: '尺子' },
       { word: 'red', highlight: '[r]ed', ipa: '/red/', cn: '红色' },
@@ -883,7 +883,7 @@ const IPA_48_DATA = [
     cueSpeech: 'w. where. white. welcome.',
     graphemes: 'w, wh',
     mouthTip: '双唇收得又小又圆向前突出（像发 /uː/），然后迅速滑向后面的元音，声带振动。',
-    ruotingTip: '🔥 若婷错词 where、white、welcome 全是 /w/ 开头！记住 wh 开头先写 w-h，后面再接元音（wh+ere, wh+ite）！',
+    studyTip: '🔥 高频易错词 where、white、welcome 全是 /w/ 开头！记住 wh 开头先写 w-h，后面再接元音（wh+ere, wh+ite）！',
     words: [
       { word: 'where', highlight: '[wh]ere', ipa: '/weə(r)/', cn: '在哪里' },
       { word: 'white', highlight: '[wh]ite', ipa: '/waɪt/', cn: '白色' },
@@ -898,7 +898,7 @@ const IPA_48_DATA = [
     cueSpeech: 'y. year. yellow. you.',
     graphemes: 'y, u(/juː/)',
     mouthTip: '舌前部向硬腭抬起（像发 /iː/），迅速滑向后面的元音，读作轻快的“耶(y)”。',
-    ruotingTip: '🚨 音标最大视觉陷阱：音标 /j/ 对应的是字母 y（year /jɪə/, yellow /ˈjeləʊ/, yes /jes/），而不是字母 j（字母 j 发 /dʒ/）！另外字母 U u 读作 /juː/（辅音音素 /j/ 开头，所以前面用 a UFO / a useful book）！',
+    studyTip: '🚨 音标最大视觉陷阱：音标 /j/ 对应的是字母 y（year /jɪə/, yellow /ˈjeləʊ/, yes /jes/），而不是字母 j（字母 j 发 /dʒ/）！另外字母 U u 读作 /juː/（辅音音素 /j/ 开头，所以前面用 a UFO / a useful book）！',
     words: [
       { word: 'year', highlight: '[y]ear', ipa: '/jɪə(r)/', cn: '年/岁' },
       { word: 'yellow', highlight: '[y]ellow', ipa: '/ˈjeləʊ/', cn: '黄色' },
@@ -947,7 +947,7 @@ const PHONICS_RULES_DATA = [
     title: '🛡️ 必考辅音组合与辅音连缀（th清浊 · wh三兄弟 · sch · bl/gr）',
     color: '#2563eb',
     bg: '#eff6ff',
-    summary: '9.23 周测卷直接考了 th 的 /θ/ 与 /ð/ 辨音！同时 blue(bl+ue)、schoolbag(sch+ool+bag)、where(wh+ere) 全靠辅音团块定型。',
+    summary: '期中/周测常直接考 th 的 /θ/ 与 /ð/ 辨音！同时 blue(bl+ue)、schoolbag(sch+ool+bag)、where(wh+ere) 全靠辅音团块定型。',
     mnemonic: '口诀：“实词数词 th 清(/θ/)，代词冠词亲属浊(/ð/)；wh 遇 o 读 /h/(who)，其余统统读作 /w/(where/white)！”',
     pairs: [
       { closed: 'th 咬舌清音 /θ/', open: '[th]ree (三) · [th]ank (感谢) · [th]ing (事情)', speak: 'three. thank. thing.' },
@@ -987,10 +987,10 @@ const PHONICS_RULES_DATA = [
 ];
 
 // ============================================================================
-// 🧱 若婷 10.21 听写与默写 14 个真实错词「拆音节积木工坊」数据库
+// 🧱 高频听写与默写 14 个典型易错词「拆音节积木工坊」数据库
 // ============================================================================
 
-const RUOTING_WORKSHOP_WORDS = [
+const PHONICS_WORKSHOP_WORDS = [
   {
     word: 'schoolbag',
     ipa: '/ˈskuːlbæɡ/',
@@ -1096,7 +1096,7 @@ const RUOTING_WORKSHOP_WORDS = [
   {
     word: 'favorite',
     ipa: '/ˈfeɪvərɪt/',
-    cn: 'adj./n. 最喜爱的 (10.21 听写纸错题)',
+    cn: 'adj./n. 最喜爱的 (高频易错词)',
     wrong: 'fevoret (三个元音全凭感觉乱写)',
     bricks: [
       { letters: 'fa', ipa: '/ˈfeɪ/', color: '#e11d48', speak: 'fay' },
@@ -1110,7 +1110,7 @@ const RUOTING_WORKSHOP_WORDS = [
   {
     word: 'grade',
     ipa: '/ɡreɪd/',
-    cn: 'n. 年级；成绩等级 (10.21 听写纸错题)',
+    cn: 'n. 年级；成绩等级 (高频易错词)',
     wrong: 'grate (把浊辅音 d 听成清辅音 t)',
     bricks: [
       { letters: 'gr', ipa: '/ɡr/', color: '#059669', speak: 'gr' },
@@ -1125,7 +1125,7 @@ const RUOTING_WORKSHOP_WORDS = [
   {
     word: 'year',
     ipa: '/jɪə(r)/',
-    cn: 'n. 年；岁 (10.21 听写纸错题)',
+    cn: 'n. 年；岁 (高频易错词)',
     wrong: 'yare (把 ear 顺序打乱写成 are)',
     bricks: [
       { letters: 'y', ipa: '/j/', color: '#4f46e5', speak: 'y' },
@@ -1178,7 +1178,7 @@ const RUOTING_WORKSHOP_WORDS = [
   {
     word: 'greeting',
     ipa: '/ˈɡriːtɪŋ/',
-    cn: 'n. 问候；招呼 (10.21 听写纸空白词)',
+    cn: 'n. 问候；招呼 (高频易错词)',
     wrong: '听写纸未写出',
     bricks: [
       { letters: 'gr', ipa: '/ɡr/', color: '#059669', speak: 'gr' },
@@ -1286,14 +1286,14 @@ const LETTER_7_FAMILIES = [
 
 const PHONICS_CHALLENGE_POOL = [
   {
-    q: '【9.23周测辨音原题】选出画线部分 th 发音与其他三项【不同】的一项：',
+    q: '【周测高频辨音题】选出画线部分 th 发音与其他三项【不同】的一项：',
     speakWord: 'three. thank. this. thing.',
     options: ['A. [th]ree', 'B. [th]ank', 'C. [th]is', 'D. [th]ing'],
     correct: 2,
     exp: '秒杀口诀：“代词冠词加亲属，th 发浊音 /ð/！” C 项 this 是指示代词读 /ðɪs/，而 three /θriː/、thank /θæŋk/、thing /θɪŋ/ 全发清辅音 /θ/。'
   },
   {
-    q: '【元音组合 ea 辨音】若婷曾把 head 写错，请找出画线 ea 发音与其他三项【不同】的一项：',
+    q: '【元音组合 ea 辨音】head 中的 ea 极易读错，请找出画线 ea 发音与其他三项【不同】的一项：',
     speakWord: 'please. head. keep. teacher.',
     options: ['A. pl[ea]se', 'B. h[ea]d', 'C. t[ea]cher', 'D. cl[ea]n'],
     correct: 1,
@@ -1363,7 +1363,7 @@ const PHONICS_CHALLENGE_POOL = [
     exp: '三拍子拆解法：第1拍 fa-，第2拍 -vor-，第3拍 -ite，合起来就是 favorite（英式也可写作 favourite）！'
   },
   {
-    q: '【元音字母 o 辨音】若婷曾把 some 写成 same，选出画线字母 o 发短元音 /ʌ/ 的一组：',
+    q: '【元音字母 o 辨音】some 中的 o 极易与 same 混淆，选出画线字母 o 发短元音 /ʌ/ 的一组：',
     speakWord: 'some. colour. welcome.',
     options: ['A. n[o]se · th[o]se', 'B. b[o]x · d[o]g', 'C. s[o]me · c[o]lour · welc[o]me', 'D. g[o] · hell[o]'],
     correct: 2,
@@ -1391,7 +1391,7 @@ function setPhonicsVoice(voiceId) {
   if (typeof playCommercialSound === 'function') playCommercialSound('click');
   ph.voice = voiceId;
   renderPhonicsView();
-  speakPhonicsEnglish('Hello Ruoting! Let us practice English phonics together!', '已切换外教发音');
+  speakPhonicsEnglish('Hello! Welcome to Zhixue Space! Let us practice English phonics together!', '已切换外教发音');
 }
 
 function togglePhonicsSlowMode() {
@@ -1441,7 +1441,7 @@ function selectWorkshopWord(idx) {
   const ph = ensurePhonicsState();
   if (typeof playCommercialSound === 'function') playCommercialSound('click');
   ph.selectedWorkshopIdx = idx;
-  const w = RUOTING_WORKSHOP_WORDS[idx];
+  const w = PHONICS_WORKSHOP_WORDS[idx];
   renderPhonicsView();
   if (w) {
     speakPhonicsEnglish(`${w.word}. ${w.sentence}`, `${w.word} (${w.ipa})`);
@@ -1449,7 +1449,7 @@ function selectWorkshopWord(idx) {
 }
 
 function blendAndSpeakWorkshopWord(idx) {
-  const w = RUOTING_WORKSHOP_WORDS[idx];
+  const w = PHONICS_WORKSHOP_WORDS[idx];
   if (!w) return;
   const spellPieces = w.bricks.map(b => b.letters).join(', ');
   speakPhonicsEnglish(`${w.word}. ${spellPieces}. ${w.word}! ${w.sentence}`, `拆音节拼读：${w.syllables}`);
@@ -1574,7 +1574,7 @@ function renderPhonicsView() {
               <span class="badge status-green">已点亮 ${masteredCount} / 48 颗音标宝石</span>
             </div>
             <div style="font-size:13.5px;color:#475569;margin-top:4px;line-height:1.55;">
-              若婷在 10.21 听写中把 <code>blue→bule</code>、<code>where→whrer</code>、<code>schoolbag→shoolbag</code>、<code>pencil→penit</code>，根源是还没建立<strong>“听音拆音节、见词能拼读”</strong>的反射弧。点击下方任意音标或单词积木，外教立刻带你慢速拆音跟读！
+              很多同学在英语听写中容易把 <code>blue→bule</code>、<code>where→whrer</code>、<code>schoolbag→shoolbag</code>、<code>pencil→penit</code>，根源是还没建立<strong>“听音拆音节、见词能拼读”</strong>的反射弧。点击下方任意音标或单词积木，外教立刻带你慢速拆音跟读！
             </div>
           </div>
         </div>
@@ -1598,7 +1598,7 @@ function renderPhonicsView() {
           📝 <span class="dqa-text-full">写作业边做边读 · 题干拆词 & 6大做题SOP</span><span class="dqa-text-short">作业拆词&做题SOP</span>
         </button>
         <button class="phonics-subtab-btn ${ph.subTab === 'workshop' ? 'active' : ''}" onclick="setPhonicsSubTab('workshop')">
-          🧱 <span class="dqa-text-full">若婷 10.21 错词「拆音节积木工坊」 (14词)</span><span class="dqa-text-short">10.21错词拆音工坊</span>
+          🧱 <span class="dqa-text-full">高频易错词「拆音节积木工坊」 (14词)</span><span class="dqa-text-short">易错词拆音工坊</span>
         </button>
         <button class="phonics-subtab-btn ${ph.subTab === 'rules' ? 'active' : ''}" onclick="setPhonicsSubTab('rules')">
           🪄 <span class="dqa-text-full">自然拼读 5 大黄金法则</span><span class="dqa-text-short">5大拼读黄金法则</span>
@@ -1726,7 +1726,7 @@ function renderPhonicsIpaTab(ph) {
 
   const safeCue = curItem.cueSpeech.replace(/'/g, "\\'");
   const safeSym = curItem.symbol.replace(/'/g, "\\'");
-  const safeTipSpeech = `${curItem.name}。发音秘籍：${curItem.mouthTip}。防坑提示：${curItem.ruotingTip}`.replace(/'/g, "\\'");
+  const safeTipSpeech = `${curItem.name}。发音秘籍：${curItem.mouthTip}。防坑提示：${curItem.studyTip}`.replace(/'/g, "\\'");
 
   return `
     <!-- 顶部：音标显微镜聚焦舞台 -->
@@ -1759,7 +1759,7 @@ function renderPhonicsIpaTab(ph) {
         </div>
 
         <div style="background:#fff1f2;border:1.5px solid #fecdd3;border-radius:14px;padding:10px 14px;font-size:13.5px;color:#9f1239;line-height:1.55;">
-          <strong>🎯 若婷专属防坑与拼读口诀：</strong>${escapeHtml(curItem.ruotingTip)}
+          <strong>🎯 高频防坑与拼读口诀：</strong>${escapeHtml(curItem.studyTip)}
         </div>
 
         <div>
@@ -1793,14 +1793,14 @@ function renderPhonicsIpaTab(ph) {
 }
 
 // ============================================================================
-// 子板块 2：🧱 若婷 10.21 听写错词「拆音节积木工坊」 (Word Blender Workshop)
+// 子板块 2：🧱 高频听写易错词「拆音节积木工坊」 (Word Blender Workshop)
 // ============================================================================
 
 function renderPhonicsWorkshopTab(ph) {
   const idx = ph.selectedWorkshopIdx || 0;
-  const cur = RUOTING_WORKSHOP_WORDS[idx] || RUOTING_WORKSHOP_WORDS[0];
+  const cur = PHONICS_WORKSHOP_WORDS[idx] || PHONICS_WORKSHOP_WORDS[0];
 
-  const wordSelectorHtml = RUOTING_WORKSHOP_WORDS.map((item, i) => {
+  const wordSelectorHtml = PHONICS_WORKSHOP_WORDS.map((item, i) => {
     const isSel = i === idx;
     return `
       <button class="phonics-word-chip"
@@ -1827,14 +1827,14 @@ function renderPhonicsWorkshopTab(ph) {
   }).join('');
 
   const safeSentence = cur.sentence.replace(/'/g, "\\'");
-  const safeSecretSpeech = `单词 ${cur.word}，音标 ${cur.ipa}。若婷原卷曾错写为 ${cur.wrong}。自然拼读拆解秘籍：${cur.secret}`.replace(/'/g, "\\'");
+  const safeSecretSpeech = `单词 ${cur.word}，音标 ${cur.ipa}。常见易错拼写为 ${cur.wrong}。自然拼读拆解秘籍：${cur.secret}`.replace(/'/g, "\\'");
 
   return `
     <div class="section-card" style="border:2.5px solid #f472b6;background:#ffffff;">
       <div class="section-header">
         <div>
           <div class="section-title" style="color:#831843;">
-            🧱 若婷 10.21 听写与周测 14 个真实错词「自然拼读拆音节积木工坊」
+            🧱 初中英语 14 个高频易错词「自然拼读拆音节积木工坊」
           </div>
           <div class="section-subtitle">
             不靠死记硬背字母顺序！把每个易错词拆成 <strong>2~6 块发光积木</strong>，先点积木看音形对应，再点右侧「🎧 立即听写检验」形成肌肉记忆！
@@ -1860,7 +1860,7 @@ function renderPhonicsWorkshopTab(ph) {
               <span class="badge status-green" style="font-size:13.5px;">${escapeHtml(cur.cn)}</span>
             </div>
             <div style="margin-top:6px;font-size:13.5px;color:#e11d48;font-weight:800;">
-              ⚠️ 若婷 10.21 试卷原错拼：<code style="background:#ffe4e6;padding:2px 8px;border-radius:6px;">${escapeHtml(cur.wrong)}</code>
+              ⚠️ 常见易错拼写：<code style="background:#ffe4e6;padding:2px 8px;border-radius:6px;">${escapeHtml(cur.wrong)}</code>
               &nbsp;｜&nbsp; ✂️ 音节切分：<strong style="color:#4f46e5;">${escapeHtml(cur.syllables)}</strong>
             </div>
           </div>
@@ -2139,9 +2139,9 @@ const HOMEWORK_WORD_FAMILIES = [
 const ENGLISH_HOMEWORK_SOPS = [
   {
     id: 'sop-verb-trap',
-    badge: '专治若婷 10.21 错题',
+    badge: '专治高频语法易错点',
     title: '🚫 模型一：连词成句/造句「一山不容二虎」铁律 (防 am keep / are is)',
-    symptom: '若婷错因还原：把「我保持整洁」写成 I keep am tidy；把「在…下面」写成 are is under。看到中文有“是”或形容词，就习惯性塞一个 am/is/are。',
+    symptom: '高频错因还原：把「我保持整洁」写成 I keep am tidy；把「在…下面」写成 are is under。看到中文有“是”或形容词，就习惯性塞一个 am/is/are。',
     steps: [
       '第 1 步【找真动词】：先看句中能不能找到「实义动作词」（如 keep 保持、have 有、like 喜欢、play 玩、help 帮助）。',
       '第 2 步【一山不容二虎】：只要已经有了实义动作词（如 keep），绝对禁止再放 am / is / are 原形！直接写：主语 + 动作词 (I keep tidy)。',
@@ -2191,8 +2191,8 @@ function autoSplitEnglishWordToChunks(rawWord) {
   const clean = String(rawWord || '').trim().toLowerCase().replace(/[^a-z']/g, '');
   if (!clean) return [];
 
-  // 优先匹配内置词库（若婷14错词 + 作业词库）
-  const knownWorkshop = RUOTING_14_WORDS.find(w => w.word.toLowerCase() === clean);
+  // 优先匹配内置词库（高频14易错词 + 教材词库）
+  const knownWorkshop = PHONICS_WORKSHOP_WORDS.find(w => w.word.toLowerCase() === clean);
   if (knownWorkshop && knownWorkshop.bricks) {
     return knownWorkshop.bricks.map(b => ({ text: b.text, ipa: b.ipa, type: b.type, note: b.note }));
   }
@@ -2259,7 +2259,7 @@ function renderPhonicsHomeworkTab(ph) {
     if (f) { matchedEntry = f; break; }
   }
   if (!matchedEntry) {
-    const rw = RUOTING_14_WORDS.find(w => w.word.toLowerCase() === lowerQ);
+    const rw = PHONICS_WORKSHOP_WORDS.find(w => w.word.toLowerCase() === lowerQ);
     if (rw) {
       matchedEntry = {
         word: rw.word,

@@ -185,9 +185,11 @@
     const theme = getTheme(subj);
     const onlyUnpassed = Boolean(opts.onlyUnpassed);
     const progressMap = opts.progressMap || {};
+    const listId = listObj.id || '';
     const isPassed = (id) => {
-      const p = progressMap[id];
-      return p && Number(p.passCount || 0) > 0;
+      const p = progressMap[`${listId}__${id}`] || progressMap[id];
+      if (!p) return false;
+      return p.status === 'pass' || Number(p.passCount || 0) > 0;
     };
 
     const allWords = Array.isArray(listObj.words) ? listObj.words : [];
@@ -1036,6 +1038,7 @@
     activeDeckKey: '',
     previewMode: 'flip', // 'flip' | 'a4'
     sideFilter: 'duplex', // 'duplex' | 'front' | 'back'
+    sheetFilter: 'all', // 'all' | '1' | '2' ...
     onlyUnpassed: false,
     flippedMap: {},
     sourceCtx: null // 用于切换“仅未过关”时重新构建卡组
@@ -1137,6 +1140,16 @@
     return STUDIO_STATE.decks.find(d => d.key === STUDIO_STATE.activeDeckKey) || STUDIO_STATE.decks[0] || { key: 'empty', label: '当前卡组', cards: [] };
   }
 
+  function getFilteredCards(deck) {
+    const all = (deck && deck.cards) || [];
+    if (STUDIO_STATE.sheetFilter === 'all') return all;
+    const idx = Number(STUDIO_STATE.sheetFilter);
+    if (!Number.isFinite(idx) || idx < 1) return all;
+    const start = (idx - 1) * 8;
+    const sliced = all.slice(start, start + 8);
+    return sliced.length ? sliced : all;
+  }
+
   function rebuildDecksFromContext() {
     const ctx = STUDIO_STATE.sourceCtx;
     if (!ctx) return;
@@ -1200,9 +1213,26 @@
     }
 
     const deck = getActiveDeck();
-    const cards = deck.cards || [];
+    const allCards = deck.cards || [];
+    const totalSheets = Math.max(1, Math.ceil(allCards.length / 8));
+    if (STUDIO_STATE.sheetFilter !== 'all' && Number(STUDIO_STATE.sheetFilter) > totalSheets) {
+      STUDIO_STATE.sheetFilter = 'all';
+    }
+    const cards = getFilteredCards(deck);
     const sheetCount = Math.max(1, Math.ceil(cards.length / 8));
     const pageCount = STUDIO_STATE.sideFilter === 'duplex' ? sheetCount * 2 : sheetCount;
+
+    const sheetOptionsHtml = totalSheets > 1
+      ? `<select class="lc-chip-select" onchange="window.LaminatedCardStudio.setSheetFilter(this.value)" title="分批打印（每张 A4 含 8 张卡）">
+          <option value="all" ${STUDIO_STATE.sheetFilter === 'all' ? 'selected' : ''}>全部 ${totalSheets} 张 A4（${allCards.length}卡）</option>
+          ${Array.from({ length: totalSheets }, (_, i) => {
+            const sNo = i + 1;
+            const from = i * 8 + 1;
+            const to = Math.min(allCards.length, sNo * 8);
+            return `<option value="${sNo}" ${String(STUDIO_STATE.sheetFilter) === String(sNo) ? 'selected' : ''}>仅第 ${sNo} 张 A4（第 ${from}~${to} 卡）</option>`;
+          }).join('')}
+        </select>`
+      : '';
 
     const deckTabsHtml = STUDIO_STATE.decks.length > 1
       ? STUDIO_STATE.decks.map(d => `
@@ -1261,6 +1291,7 @@
               <button type="button" class="lc-chip-btn ${STUDIO_STATE.onlyUnpassed ? 'active' : ''}" onclick="window.LaminatedCardStudio.toggleUnpassed()">${STUDIO_STATE.onlyUnpassed ? '✅ 仅未过关/薄弱' : '🎯 只打未过关'}</button>
             </div>
             <div class="lc-ctrl-group">
+              ${sheetOptionsHtml}
               <select class="lc-chip-select" onchange="window.LaminatedCardStudio.setSideFilter(this.value)" title="选择打印面">
                 <option value="duplex" ${STUDIO_STATE.sideFilter === 'duplex' ? 'selected' : ''}>双面长边翻转（正+反镜像）</option>
                 <option value="front" ${STUDIO_STATE.sideFilter === 'front' ? 'selected' : ''}>仅打印正面（手动双面第1步）</option>
@@ -1287,6 +1318,7 @@
     STUDIO_STATE.semester = listObj.semester || '初一上';
     STUDIO_STATE.title = `${listObj.semester || ''} ${listObj.subject || ''} · ${listObj.unit || listObj.title || ''}`.trim();
     STUDIO_STATE.onlyUnpassed = false;
+    STUDIO_STATE.sheetFilter = 'all';
     STUDIO_STATE.flippedMap = {};
     STUDIO_STATE.activeDeckKey = '';
     STUDIO_STATE.sourceCtx = { type: 'checklist', listObj, progressMap: progressMap || {} };
@@ -1300,6 +1332,7 @@
     STUDIO_STATE.semester = semester || '初一上';
     STUDIO_STATE.title = `${semester || ''} ${subject || ''} · ${chapterName || '整册单元'}`.trim();
     STUDIO_STATE.onlyUnpassed = false;
+    STUDIO_STATE.sheetFilter = 'all';
     STUDIO_STATE.flippedMap = {};
     STUDIO_STATE.activeDeckKey = '';
     STUDIO_STATE.sourceCtx = { type: 'unit', subject, semester, chapterName };
@@ -1314,6 +1347,7 @@
     STUDIO_STATE.semester = stageLabel || '初一上';
     STUDIO_STATE.title = `${stageLabel || ''} ${subjObj.subject || ''} · 王牌宝典随身卡`.trim();
     STUDIO_STATE.onlyUnpassed = false;
+    STUDIO_STATE.sheetFilter = 'all';
     STUDIO_STATE.flippedMap = {};
     STUDIO_STATE.activeDeckKey = '';
     STUDIO_STATE.sourceCtx = { type: 'compendium', subjObj, stageLabel };
@@ -1329,8 +1363,10 @@
 
   function printNow() {
     const deck = getActiveDeck();
-    if (!deck.cards || !deck.cards.length) return;
-    const html = buildStandalonePrintHtml(deck.cards, STUDIO_STATE.title, STUDIO_STATE.subject, STUDIO_STATE.sideFilter);
+    const cards = getFilteredCards(deck);
+    if (!cards.length) return;
+    const batchTag = STUDIO_STATE.sheetFilter === 'all' ? '' : ` · 第${STUDIO_STATE.sheetFilter}张A4`;
+    const html = buildStandalonePrintHtml(cards, STUDIO_STATE.title + batchTag, STUDIO_STATE.subject, STUDIO_STATE.sideFilter);
     const win = window.open('', '_blank', 'width=960,height=780');
     if (!win) {
       if (typeof showToast === 'function') showToast('⚠️ 浏览器拦截了打印弹窗，请点击「⬇️ 下载离线打印版」后打开打印！');
@@ -1346,10 +1382,12 @@
 
   function downloadHtml() {
     const deck = getActiveDeck();
-    if (!deck.cards || !deck.cards.length) return;
-    const html = buildStandalonePrintHtml(deck.cards, STUDIO_STATE.title, STUDIO_STATE.subject, STUDIO_STATE.sideFilter);
+    const cards = getFilteredCards(deck);
+    if (!cards.length) return;
+    const batchTag = STUDIO_STATE.sheetFilter === 'all' ? '' : `_第${STUDIO_STATE.sheetFilter}张A4`;
+    const html = buildStandalonePrintHtml(cards, STUDIO_STATE.title + (STUDIO_STATE.sheetFilter === 'all' ? '' : ` · 第${STUDIO_STATE.sheetFilter}张A4`), STUDIO_STATE.subject, STUDIO_STATE.sideFilter);
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-    const safeName = `智学空间_随身塑封卡_${STUDIO_STATE.title.replace(/[\\/:*?"<>|\s]+/g, '_')}.html`;
+    const safeName = `智学空间_随身塑封卡_${STUDIO_STATE.title.replace(/[\\/:*?"<>|\s]+/g, '_')}${batchTag}.html`;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -1366,10 +1404,11 @@
     openForUnit,
     openForCompendium,
     close: closeStudio,
-    setDeck: (k) => { STUDIO_STATE.activeDeckKey = k; STUDIO_STATE.flippedMap = {}; renderStudio(); },
+    setDeck: (k) => { STUDIO_STATE.activeDeckKey = k; STUDIO_STATE.sheetFilter = 'all'; STUDIO_STATE.flippedMap = {}; renderStudio(); },
     setPreviewMode: (m) => { STUDIO_STATE.previewMode = m; renderStudio(); },
     setSideFilter: (s) => { STUDIO_STATE.sideFilter = s; renderStudio(); },
-    toggleUnpassed: () => { STUDIO_STATE.onlyUnpassed = !STUDIO_STATE.onlyUnpassed; STUDIO_STATE.flippedMap = {}; rebuildDecksFromContext(); renderStudio(); },
+    setSheetFilter: (sf) => { STUDIO_STATE.sheetFilter = sf; STUDIO_STATE.flippedMap = {}; renderStudio(); },
+    toggleUnpassed: () => { STUDIO_STATE.onlyUnpassed = !STUDIO_STATE.onlyUnpassed; STUDIO_STATE.sheetFilter = 'all'; STUDIO_STATE.flippedMap = {}; rebuildDecksFromContext(); renderStudio(); },
     toggleFlip: (idx) => { STUDIO_STATE.flippedMap[idx] = !STUDIO_STATE.flippedMap[idx]; renderStudio(); },
     printNow,
     downloadHtml,

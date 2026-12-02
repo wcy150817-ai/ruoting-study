@@ -10100,35 +10100,44 @@ html, body {
   .pv-metrics-grid { grid-template-columns: 1fr; }
 }
 
-/* 中等桌面视口（769px~1580px）顶部栏优雅双排适配，避免9个导航标签导致右侧溢出 */
-@media (min-width: 769px) and (max-width: 1580px) {
+/* 桌面/平板双排顶栏（769px~1680px）：上排「品牌 + 主导航」，下排「学期/搜索/音效/打印/账号工具栏」 */
+@media (min-width: 769px) and (max-width: 1680px) {
   .topbar {
-    border-radius: 24px !important;
-    padding: 8px 14px !important;
+    border-radius: 22px !important;
+    padding: 8px 16px !important;
   }
   .topbar-row-top {
     display: grid !important;
     grid-template-columns: auto 1fr !important;
     grid-template-areas:
-      "brand actions"
-      "nav nav" !important;
+      "brand nav"
+      "actions actions" !important;
     row-gap: 7px !important;
-    column-gap: 10px !important;
+    column-gap: 12px !important;
+    align-items: center !important;
   }
-  .topbar-row-top .brand { grid-area: brand; }
-  .topbar-row-top .topbar-actions {
-    grid-area: actions;
-    justify-self: end;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 6px !important;
+  .topbar-row-top .brand {
+    grid-area: brand !important;
   }
   .topbar-row-top .nav-tabs {
-    grid-area: nav;
-    justify-self: center;
-    max-width: 100%;
-    flex-wrap: wrap;
-    justify-content: center;
+    grid-area: nav !important;
+    justify-self: center !important;
+    max-width: 100% !important;
+    flex-wrap: wrap !important;
+    justify-content: center !important;
+  }
+  .topbar-row-top .topbar-actions {
+    grid-area: actions !important;
+    justify-self: stretch !important;
+    width: 100% !important;
+    flex-wrap: wrap !important;
+    justify-content: center !important;
+    gap: 6px !important;
+    padding-top: 7px !important;
+    border-top: 1px dashed #ffd6e7 !important;
+  }
+  .topbar-row-top .global-search-wrap input {
+    width: 136px !important;
   }
 }
 

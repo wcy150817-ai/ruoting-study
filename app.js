@@ -3833,11 +3833,11 @@ function loadDailyStats() {
     const today = new Date().toISOString().slice(0, 10);
     const saved = JSON.parse(localStorage.getItem('ZX_DAILY_PROGRESS_V1') || '{}');
     if (saved.date === today) {
-      STATE.dailyStats.completedToday = saved.completedToday || 0;
-      STATE.dailyStats.streakDays = saved.streakDays || 3;
+      STATE.dailyStats.completedToday = Number(saved.completedToday) || 0;
+      STATE.dailyStats.streakDays = Number(saved.streakDays) || 0;
     } else {
       STATE.dailyStats.completedToday = 0;
-      STATE.dailyStats.streakDays = saved.streakDays || 3;
+      STATE.dailyStats.streakDays = Number(saved.streakDays) || 0;
     }
   } catch (e) {
     console.warn(e);
@@ -3847,6 +3847,12 @@ function loadDailyStats() {
 function recordDailyQuestionDone() {
   loadDailyStats();
   const today = new Date().toISOString().slice(0, 10);
+  const saved = (() => { try { return JSON.parse(localStorage.getItem('ZX_DAILY_PROGRESS_V1') || '{}'); } catch (_) { return {}; } })();
+  if (saved.date !== today) {
+    STATE.dailyStats.streakDays = (Number(saved.streakDays) || 0) + 1;
+  } else if (STATE.dailyStats.streakDays === 0) {
+    STATE.dailyStats.streakDays = 1;
+  }
   STATE.dailyStats.completedToday += 1;
   localStorage.setItem('ZX_DAILY_PROGRESS_V1', JSON.stringify({
     date: today,

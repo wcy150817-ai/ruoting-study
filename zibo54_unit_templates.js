@@ -1960,6 +1960,9 @@ window.renderUnitArchetypeMatrixHtml = function renderUnitArchetypeMatrixHtml(cu
             <button class="zen-btn-sm" onclick="openUnitPaperGenerator('${curSubjName}', '${curSem}', '${safeChap}')">
               📄 本单元出卷
             </button>
+            <button class="zen-btn-sm" style="background:#eef2ff;color:#4338ca;border-color:#c7d2fe;font-weight:800;" onclick="window.LaminatedCardStudio && window.LaminatedCardStudio.openForUnit('${curSubjName}', '${curSem}', '${safeChap}')">
+              🃏 本单元塑封卡
+            </button>
           </div>
         </div>
 

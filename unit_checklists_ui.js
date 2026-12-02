@@ -1267,6 +1267,7 @@
               <button class="zen-btn-ghost" style="border-color:#fda4af;color:#be123c;font-weight:800;" onclick="window.ucStartDrill('unpassed_word', 'type', true)">🔁 只测未过关词 (${stats.wTotal - stats.wPass})</button>
               <button class="zen-btn-ghost" onclick="window.ucPrintSheet('words')">🖨️ 打印纯单词纸</button>
               <button class="zen-btn-ghost" style="border-color:#6366f1;color:#4338ca;font-weight:800;" onclick="window.ucExportDocx('words')">📄 导出单词 DOCX</button>
+              <button class="zen-btn-ghost" style="border-color:#d97706;color:#92400e;background:#fffbeb;font-weight:800;" onclick="window.ucOpenLaminatedCards()" title="生成扑克牌尺寸 (88×64mm) A4 八合一双面镜像随身塑封卡">🃏 本单元塑封卡</button>
               <button class="zen-btn-ghost" onclick="window.ucOpenImport('${activeList.id}')">✏️ 追加单词</button>
             </div>
           </div>
@@ -1345,6 +1346,7 @@
               <button class="zen-btn-ghost" onclick="window.ucPrintSheet('sentences')">🖨️ 打印纯句子卷</button>
               <button class="zen-btn-ghost" onclick="window.ucPrintSheet('both')">🖨️ 词+句合订卷</button>
               <button class="zen-btn-ghost" style="border-color:#6366f1;color:#4338ca;font-weight:800;" onclick="window.ucExportDocx('both')">📄 导出合订 DOCX</button>
+              <button class="zen-btn-ghost" style="border-color:#d97706;color:#92400e;background:#fffbeb;font-weight:800;" onclick="window.ucOpenLaminatedCards()" title="生成扑克牌尺寸 (88×64mm) A4 八合一双面镜像随身塑封卡">🃏 本单元塑封卡</button>
               <button class="zen-btn-ghost" onclick="window.ucOpenImport('${activeList.id}')">✏️ 追加句子</button>
             </div>
           </div>
@@ -1541,6 +1543,15 @@
   window.ucRetryWrong = retryUnitCheckWrongItems;
   window.ucPrintSheet = printActiveUnitChecklist;
   window.ucExportDocx = exportActiveUnitChecklistDocx;
+  window.ucOpenLaminatedCards = function () {
+    const list = getActiveChecklist();
+    if (!list) return;
+    if (window.LaminatedCardStudio && typeof window.LaminatedCardStudio.openForChecklist === 'function') {
+      window.LaminatedCardStudio.openForChecklist(list, UC_STATE.progress);
+    } else if (typeof showToast === 'function') {
+      showToast('⚠️ 随身塑封卡引擎未加载，请刷新页面重试');
+    }
+  };
   window.ucOpenImport = openUnitCheckImportModal;
   window.ucSaveImport = saveUnitCheckImportForm;
   window.ucExportBackup = exportUnitChecklistsBackup;

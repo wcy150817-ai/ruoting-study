@@ -696,6 +696,7 @@ function renderUnitArchetypeMatrixHtml(curSubjName, curSem, chaptersInput, lockS
             <button class="zen-btn-sm primary" onclick="launchUnitArchetypeDrill('${safeChap}')">⚡ 本单元题型综合强化</button>
             <button class="zen-btn-sm" onclick="printElementContent('${unitBoxId}', '${unitDocTitle.replace(/'/g, "\\'")}', '单元核心考点 ➔ 固定考题形式 ➔ 固定三步解题 SOP')">🖨️ 单独打印本单元</button>
             <button class="zen-btn-sm" onclick="openUnitPaperGenerator('${curSubjName}', '${curSem}', '${safeChap}')">📄 生成本单元标准试卷</button>
+            <button class="zen-btn-sm" style="border-color:#d97706;color:#92400e;background:#fffbeb;font-weight:800;" onclick="window.LaminatedCardStudio && window.LaminatedCardStudio.openForUnit('${curSubjName}', '${curSem}', '${safeChap}')">🃏 本单元塑封卡</button>
           </div>
         </div>
 

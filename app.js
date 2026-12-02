@@ -4337,6 +4337,9 @@ function renderCandySagaMapHtml(curSubjName, curSem, chapters, subjSemKps, subjT
             <button class="zen-btn-ghost" style="border-color:#6366f1;color:#4f46e5;font-weight:800;" onclick="openUnitPaperGenerator('${curSubjName}', '${ch.semester}', '${safeChTitle}')">
               🖨️ <span>本单元出卷/打印</span>
             </button>
+            <button class="zen-btn-ghost" style="border-color:#d97706;color:#92400e;background:#fffbeb;font-weight:800;" onclick="window.LaminatedCardStudio && window.LaminatedCardStudio.openForUnit('${curSubjName}', '${ch.semester}', '${safeChTitle}')" title="生成扑克牌尺寸 (88×64mm) A4 八合一双面镜像随身塑封卡">
+              🃏 <span>本单元塑封卡</span>
+            </button>
             <button class="duo-btn primary" onclick="openChapterQuizModal('${curSubjName}', '${ch.semester}', '${safeChTitle}', 'quest')">
               👹 <span>挑战本岛 Boss (随机8题)</span>
             </button>
@@ -4433,6 +4436,9 @@ function renderRpgSkillTreeHtml(curSubjName, curSem, chapters, subjSemKps, subjT
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="zen-btn-ghost" style="border-color:#6366f1;color:#4f46e5;font-weight:800;" onclick="openUnitPaperGenerator('${curSubjName}', '${ch.semester}', '${safeChTitle}')">
               🖨️ <span>本单元出卷/打印</span>
+            </button>
+            <button class="zen-btn-ghost" style="border-color:#d97706;color:#92400e;background:#fffbeb;font-weight:800;" onclick="window.LaminatedCardStudio && window.LaminatedCardStudio.openForUnit('${curSubjName}', '${ch.semester}', '${safeChTitle}')" title="生成扑克牌尺寸 (88×64mm) A4 八合一双面镜像随身塑封卡">
+              🃏 <span>本单元塑封卡</span>
             </button>
             <button class="zen-btn-ghost" onclick="openChapterQuizModal('${curSubjName}', '${ch.semester}', '${safeChTitle}', 'quest')">
               ⚡ <span>本分支综合试炼 (${getQuizTargetCount()}题)</span>
@@ -5197,8 +5203,8 @@ function renderMacroView() {
           </div>
 
           <div class="drill-header-actions-grid cols-3">
-            <button class="zen-btn-ghost" onclick="printCurrentActivePage()" title="A4打印当前页面或存为PDF">
-              🖨️ <span>打印本页</span>
+            <button class="zen-btn-ghost" style="border-color:#d97706;color:#92400e;background:#fffbeb;font-weight:800;" onclick="window.LaminatedCardStudio && window.LaminatedCardStudio.openForUnit('${curSubjName}', '${activeCh.semester}', '${safeChTitle}')" title="生成本单元扑克牌尺寸 A4 双面镜像随身塑封卡">
+              🃏 <span>本单元塑封卡</span>
             </button>
             <button class="duo-btn indigo" onclick="openUnitPaperGenerator('${curSubjName}', '${activeCh.semester}', '${safeChTitle}')">
               📄 <span>单元出卷</span>

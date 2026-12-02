@@ -620,6 +620,9 @@ function renderMasterMapView() {
             <button class="mm-btn word" onclick="exportMasterCompendiumWord()">
               📄 导出 DOCX
             </button>
+            <button class="mm-btn" style="background:#fffbeb;color:#92400e;border-color:#f59e0b;font-weight:800;" onclick="openMasterCompendiumLaminatedCards()" title="将本学科红字必背宝典转为扑克尺寸 A4 八合一双面镜像随身塑封卡">
+              🃏 随身塑封卡
+            </button>
             <button class="mm-btn md" onclick="exportMasterCompendiumMd()">
               ⬇️ 导出MD
             </button>
@@ -926,6 +929,19 @@ function printCurrentMasterCompendium(asClozeSheet) {
 </body>
 </html>`);
   printWin.document.close();
+}
+
+function openMasterCompendiumLaminatedCards() {
+  const data = Array.isArray(window.MASTER_COMPENDIUM_DATA) ? window.MASTER_COMPENDIUM_DATA : [];
+  const st = window.MASTER_MAP_STATE;
+  const curSubjObj = data.find(s => s.subject === st.subject) || data[0];
+  if (!curSubjObj) return;
+  const curStage = (typeof STATE !== 'undefined' && STATE.stageFocus && STATE.stageFocus !== 'ALL')
+    ? STATE.stageFocus
+    : (typeof SAVED_DEFAULT_SEMESTER !== 'undefined' ? SAVED_DEFAULT_SEMESTER : '初一上');
+  if (window.LaminatedCardStudio && typeof window.LaminatedCardStudio.openForCompendium === 'function') {
+    window.LaminatedCardStudio.openForCompendium(curSubjObj, curStage);
+  }
 }
 
 function exportMasterCompendiumWord() {

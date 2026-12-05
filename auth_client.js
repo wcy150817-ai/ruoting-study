@@ -12,6 +12,7 @@
     'ZX_MASTER_MARKS_V1',
     'ZX_UNIT_CHECKLISTS_CUSTOM_V1',
     'ZX_UNIT_CHECKLIST_PROGRESS_V1',
+    'ZX_WORDFLOW_STATE_V1',
     'ZX_PREVIEW_RECORDS_V1',
     'ZX_PHONICS_MASTERED_IPA_V1',
     'ZX_SELECTED_SEMESTER_V1',
@@ -101,6 +102,7 @@
       'ZX_MASTER_MARKS_V1',
       'ZX_PREVIEW_RECORDS_V1',
       'ZX_UNIT_CHECKLIST_PROGRESS_V1',
+      'ZX_WORDFLOW_STATE_V1',
       'zx_static_custom_questions_v1'
     ];
     for (const k of checks) {

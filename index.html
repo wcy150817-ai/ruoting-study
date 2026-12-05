@@ -37,6 +37,10 @@
           <svg class="ui-svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
           <span>单元过关</span>
         </button>
+        <button class="nav-tab" data-tab="wordflow" onclick="switchTab('wordflow')" title="中考考频 + 高中高频 · 沉浸式极速闪卡刷词（记忆曲线·断点续刷·每次计数）">
+          <svg class="ui-svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+          <span>刷词</span>
+        </button>
         <button class="nav-tab" data-tab="phonics" onclick="switchTab('phonics')" title="英语自然拼读与48国际音标点读闯关">
           <svg class="ui-svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>
           <span>音标</span>
@@ -112,6 +116,7 @@
     <section id="view-qbank" class="view-section"></section>
     <section id="view-mastermap" class="view-section"></section>
     <section id="view-unitcheck" class="view-section"></section>
+    <section id="view-wordflow" class="view-section"></section>
     <section id="view-preview" class="view-section"></section>
   </main>
 
@@ -194,5 +199,7 @@
   <script src="/unit_checklists_ui.js"></script>
   <script src="/preview_tips_data.js"></script>
   <script src="/preview_coach_ui.js"></script>
+  <script src="/wordflow_deck_data.js"></script>
+  <script src="/wordflow_ui.js"></script>
 </body>
 </html>

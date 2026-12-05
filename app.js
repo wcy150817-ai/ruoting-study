@@ -6425,6 +6425,7 @@ function switchTab(tabName, opts = {}) {
   if (tabName === 'qbank' && typeof renderCustomQBankView === 'function') renderCustomQBankView();
   if (tabName === 'mastermap' && typeof renderMasterMapView === 'function') renderMasterMapView();
   if (tabName === 'unitcheck' && typeof renderUnitChecklistView === 'function') renderUnitChecklistView();
+  if (tabName === 'wordflow' && typeof renderWordFlowView === 'function') renderWordFlowView();
   if (tabName === 'preview' && typeof renderPreviewCoachView === 'function') renderPreviewCoachView();
 
   // 为非组卷/题库的二级视图顶部自动注入通用导出与打印动作条
@@ -8602,7 +8603,7 @@ function applyLightboxTransform() {
 // ============================================================================
 (function installZxRouter() {
   const ROUTE_STORAGE_KEY = 'zx_last_route_hash_v1';
-  const VALID_TABS = new Set(['macro', 'preview', 'mastermap', 'unitcheck', 'phonics', 'qbank', 'exam', 'charts', 'syllabus', 'meso', 'genes']);
+  const VALID_TABS = new Set(['macro', 'preview', 'mastermap', 'unitcheck', 'wordflow', 'phonics', 'qbank', 'exam', 'charts', 'syllabus', 'meso', 'genes']);
   let _restoring = false;
   let _lastHash = '';
 
@@ -8764,6 +8765,7 @@ function applyLightboxTransform() {
   }
 
   window.addEventListener('popstate', () => {
+    if (window.__ZX_WORDFLOW_LOCKED) return;
     if (STATE.data && window.location.hash && window.location.hash !== _lastHash) {
       _lastHash = window.location.hash;
       restoreFromHash(window.location.hash);
@@ -8787,6 +8789,7 @@ window.refreshActiveTabView = function () {
   if (t === 'qbank' && typeof renderCustomQBankView === 'function') renderCustomQBankView();
   if (t === 'mastermap' && typeof renderMasterMapView === 'function') renderMasterMapView();
   if (t === 'unitcheck' && typeof renderUnitChecklistView === 'function') renderUnitChecklistView();
+  if (t === 'wordflow' && typeof renderWordFlowView === 'function') renderWordFlowView();
   if (t === 'preview' && typeof renderPreviewCoachView === 'function') renderPreviewCoachView();
 };
 

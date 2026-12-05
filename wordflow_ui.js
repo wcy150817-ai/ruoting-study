@@ -1852,6 +1852,10 @@
         mode: SESSION.onlyWrong ? 'wrong' : wfState.prefs.mode
       });
       saveState();
+      // 退出结算立即冲刷同步到当前登录会员的云端独立档案（不等待防抖）
+      if (window.AuthSync && window.AUTH_STATE && window.AUTH_STATE.user && typeof window.AuthSync.pushNow === 'function') {
+        window.AuthSync.pushNow(false);
+      }
     }
 
     SESSION.active = false;
@@ -2147,7 +2151,11 @@
         <div class="wf-panel">
           <div class="wf-panel-head">
             <h3 class="wf-panel-title">🎛️ 刷词方式与发音偏好</h3>
-            <span class="wf-panel-sub">已自动同步至当前账号云端</span>
+            <span class="wf-panel-sub">${
+              (window.AUTH_STATE && window.AUTH_STATE.user)
+                ? `☁️ 专属云端档案：${esc(window.AUTH_STATE.user.nickname)}（@${esc(window.AUTH_STATE.user.username)} · 独立存储）`
+                : `<a href="javascript:void(0)" onclick="if(typeof openAuthModal==='function')openAuthModal('login')" style="color:#4f46e5;text-decoration:underline;font-weight:800;">⚠️ 访客模式仅存本机 · 登录/注册后独立云端保存</a>`
+            }</span>
           </div>
           <div class="wf-pref-row">
             <div class="wf-pref-group">
@@ -2194,6 +2202,13 @@
       </div>
     `;
   }
+
+  window.__zxReloadWordFlowFromLocal = function () {
+    wfState = loadState();
+    if (!SESSION.active && window.STATE && window.STATE.activeTab === 'wordflow') {
+      renderWordFlowView();
+    }
+  };
 
   window.renderWordFlowView = renderWordFlowView;
   window.ZxWordFlow = {

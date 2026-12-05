@@ -1141,6 +1141,10 @@ function expandKpsToQuestionQueue(kps, maxTotal = 999) {
 // ============================================================================
 let _questionHistoryCache = null;
 
+window.__zxResetQuestionHistoryCache = function () {
+  _questionHistoryCache = null;
+};
+
 function getQuestionHistory() {
   if (_questionHistoryCache) return _questionHistoryCache;
   try {

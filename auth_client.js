@@ -20,6 +20,7 @@
     'ZX_QUESTION_HISTORY_V1',
     'ZX_DAILY_PROGRESS_V1',
     'ZX_SPECIAL_CAMP_STATS_V1',
+    'ZIBO_54_CUSTOM_CURRICULUM_V4',
     'ZX_BGM_PREFS_V2'
   ];
   const SYNC_KEY_SET = new Set(SYNC_KEYS);
@@ -132,12 +133,17 @@
     } finally {
       _isHydrating = false;
     }
-    // 同步内存状态（错题本、已选学期、缓存静态数据）
+    // 同步内存状态（错题本、刷题历史、音标进度、刷词进度、已选学期、缓存静态数据）
     try {
       if (typeof window.__zxResetStaticDataCache === 'function') window.__zxResetStaticDataCache();
+      if (typeof window.__zxResetQuestionHistoryCache === 'function') window.__zxResetQuestionHistoryCache();
+      if (typeof window.__zxReloadWordFlowFromLocal === 'function') window.__zxReloadWordFlowFromLocal();
       if (window.STATE) {
         const mistakes = JSON.parse(localStorage.getItem('zx_mistake_records_v1') || '[]');
         window.STATE.mistakeRecords = Array.isArray(mistakes) ? mistakes : [];
+        if (window.STATE.phonics && typeof window.loadMasteredIpaSet === 'function') {
+          window.STATE.phonics.masteredIpa = window.loadMasteredIpaSet();
+        }
         const savedSem = localStorage.getItem('ZX_SELECTED_SEMESTER_V1') || fallbackGrade || '初一上';
         if (savedSem && !window.location.hash.includes('sem=')) {
           window.STATE.stageFocus = savedSem;
@@ -150,7 +156,12 @@
   async function refreshAppViewsAfterAccountChange() {
     if (typeof window.__zxReloadPreviewFromLocal === 'function') window.__zxReloadPreviewFromLocal();
     if (typeof window.__zxReloadUcFromLocal === 'function') window.__zxReloadUcFromLocal();
+    if (typeof window.__zxReloadWordFlowFromLocal === 'function') window.__zxReloadWordFlowFromLocal();
+    if (typeof window.__zxResetQuestionHistoryCache === 'function') window.__zxResetQuestionHistoryCache();
     try {
+      if (window.STATE && window.STATE.phonics && typeof window.loadMasteredIpaSet === 'function') {
+        window.STATE.phonics.masteredIpa = window.loadMasteredIpaSet();
+      }
       if (window.MASTER_MAP_STATE) {
         const raw = localStorage.getItem('ZX_MASTER_MARKS_V1');
         window.MASTER_MAP_STATE.marks = raw ? JSON.parse(raw) : {};
@@ -494,6 +505,8 @@
         if (btn) { btn.disabled = false; btn.textContent = '立即登录并同步云端数据'; }
         return;
       }
+      clearTimeout(_pushTimer);
+      _dirty = false;
       window.AUTH_STATE.user = data.user;
       renderAuthAnchor();
       await pullStateFromCloud(data.user.grade);
@@ -694,6 +707,9 @@
       if (res.ok && data.ok && data.user) {
         window.AUTH_STATE.user = data.user;
         await pullStateFromCloud(data.user.grade);
+        if (typeof window.__zxReloadPreviewFromLocal === 'function') window.__zxReloadPreviewFromLocal();
+        if (typeof window.__zxReloadUcFromLocal === 'function') window.__zxReloadUcFromLocal();
+        if (typeof window.__zxReloadWordFlowFromLocal === 'function') window.__zxReloadWordFlowFromLocal();
       }
     } catch (_) {}
     window.AUTH_STATE.initialized = true;

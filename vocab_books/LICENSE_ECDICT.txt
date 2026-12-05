@@ -1,0 +1,3 @@
+Vocabulary books (gaokao, oxford, cet4, cet6, kaoyan, ielts, toefl, gre) are derived from
+ECDICT (https://github.com/skywind3000/ECDICT), licensed under the MIT License.
+Copyright (c) skywind3000.

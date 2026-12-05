@@ -1,0 +1,198 @@
+[
+  {
+    "id": "zhongkao",
+    "name": "中考考纲 + 高中高频",
+    "badge": "📘 默认精编",
+    "desc": "2022新课标中考必考 + 279个高中高频词 + 318高频短语（含1880同步例句）",
+    "color": "#4f46e5",
+    "builtin": true,
+    "count": 2226,
+    "phrases": 318,
+    "t1": 520,
+    "t2": 720,
+    "t3": 707,
+    "t4": 279,
+    "tierLabels": [
+      "中考极高频",
+      "中考高频主力",
+      "考纲全面补全",
+      "高中较高频"
+    ]
+  },
+  {
+    "id": "gaokao",
+    "name": "高考核心 3500",
+    "badge": "📗 高中/高考",
+    "desc": "完整高考考纲核心词，按 BNC/COCA 真实语料频次排序",
+    "color": "#16a34a",
+    "builtin": false,
+    "file": "/vocab_books/gaokao.json",
+    "sizeKB": 780,
+    "count": 3660,
+    "phrases": 0,
+    "t1": 915,
+    "t2": 1098,
+    "t3": 988,
+    "t4": 659,
+    "tierLabels": [
+      "极高频 (前25%)",
+      "高频主力 (25~55%)",
+      "常考核心 (55~82%)",
+      "进阶拔高 (后18%)"
+    ]
+  },
+  {
+    "id": "oxford",
+    "name": "牛津 3000 核心",
+    "badge": "🌍 国际通用",
+    "desc": "覆盖日常英文阅读与听说 85%+ 的黄金 3000 词",
+    "color": "#0284c7",
+    "builtin": false,
+    "file": "/vocab_books/oxford.json",
+    "sizeKB": 719,
+    "count": 3325,
+    "phrases": 0,
+    "t1": 831,
+    "t2": 997,
+    "t3": 898,
+    "t4": 599,
+    "tierLabels": [
+      "极高频 (前25%)",
+      "高频主力 (25~55%)",
+      "常考核心 (55~82%)",
+      "进阶拔高 (后18%)"
+    ]
+  },
+  {
+    "id": "cet4",
+    "name": "大学四级 CET-4",
+    "badge": "📙 大学四级",
+    "desc": "全国大学英语四级大纲核心词汇，高频优先",
+    "color": "#ea580c",
+    "builtin": false,
+    "file": "/vocab_books/cet4.json",
+    "sizeKB": 769,
+    "count": 3842,
+    "phrases": 0,
+    "t1": 960,
+    "t2": 1153,
+    "t3": 1037,
+    "t4": 692,
+    "tierLabels": [
+      "极高频 (前25%)",
+      "高频主力 (25~55%)",
+      "常考核心 (55~82%)",
+      "进阶拔高 (后18%)"
+    ]
+  },
+  {
+    "id": "cet6",
+    "name": "大学六级 CET-6",
+    "badge": "📒 大学六级",
+    "desc": "六级高分必背核心词与高频学术词汇",
+    "color": "#ca8a04",
+    "builtin": false,
+    "file": "/vocab_books/cet6.json",
+    "sizeKB": 1021,
+    "count": 5395,
+    "phrases": 0,
+    "t1": 1348,
+    "t2": 1619,
+    "t3": 1456,
+    "t4": 972,
+    "tierLabels": [
+      "极高频 (前25%)",
+      "高频主力 (25~55%)",
+      "常考核心 (55~82%)",
+      "进阶拔高 (后18%)"
+    ]
+  },
+  {
+    "id": "kaoyan",
+    "name": "考研核心词汇",
+    "badge": "🎓 考研英语",
+    "desc": "考研阅读完形高频熟词僻义与大纲全词",
+    "color": "#0d9488",
+    "builtin": false,
+    "file": "/vocab_books/kaoyan.json",
+    "sizeKB": 934,
+    "count": 4787,
+    "phrases": 0,
+    "t1": 1196,
+    "t2": 1436,
+    "t3": 1293,
+    "t4": 862,
+    "tierLabels": [
+      "极高频 (前25%)",
+      "高频主力 (25~55%)",
+      "常考核心 (55~82%)",
+      "进阶拔高 (后18%)"
+    ]
+  },
+  {
+    "id": "ielts",
+    "name": "雅思 IELTS 核心",
+    "badge": "📕 雅思留学",
+    "desc": "雅思听说读写学术与生活高频核心词库",
+    "color": "#e11d48",
+    "builtin": false,
+    "file": "/vocab_books/ielts.json",
+    "sizeKB": 943,
+    "count": 5010,
+    "phrases": 0,
+    "t1": 1252,
+    "t2": 1503,
+    "t3": 1353,
+    "t4": 902,
+    "tierLabels": [
+      "极高频 (前25%)",
+      "高频主力 (25~55%)",
+      "常考核心 (55~82%)",
+      "进阶拔高 (后18%)"
+    ]
+  },
+  {
+    "id": "toefl",
+    "name": "托福 TOEFL 学术",
+    "badge": "📓 托福留学",
+    "desc": "托福阅读听力高频学科与学术核心词库",
+    "color": "#7c3aed",
+    "builtin": false,
+    "file": "/vocab_books/toefl.json",
+    "sizeKB": 1248,
+    "count": 6959,
+    "phrases": 0,
+    "t1": 1739,
+    "t2": 2088,
+    "t3": 1879,
+    "t4": 1253,
+    "tierLabels": [
+      "极高频 (前25%)",
+      "高频主力 (25~55%)",
+      "常考核心 (55~82%)",
+      "进阶拔高 (后18%)"
+    ]
+  },
+  {
+    "id": "gre",
+    "name": "GRE 核心高分",
+    "badge": "📔 学术巅峰",
+    "desc": "GRE 经典高频词库，按语料频次从易到难分档",
+    "color": "#4338ca",
+    "builtin": false,
+    "file": "/vocab_books/gre.json",
+    "sizeKB": 1287,
+    "count": 7497,
+    "phrases": 0,
+    "t1": 1874,
+    "t2": 2249,
+    "t3": 2024,
+    "t4": 1350,
+    "tierLabels": [
+      "极高频 (前25%)",
+      "高频主力 (25~55%)",
+      "常考核心 (55~82%)",
+      "进阶拔高 (后18%)"
+    ]
+  }
+]

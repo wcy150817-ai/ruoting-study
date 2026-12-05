@@ -1,34 +1,102 @@
 // ============================================================================
 // ⚡ 智学空间 · 沉浸式极速刷词舱 & 记忆曲线引擎 (public/wordflow_ui.js)
-// 核心体验：
-//   1. 中考考频 T1~T3 + 高中高频 T4 + 可选高频短语，跨年级打通去重
-//   2. 默认「纯手动」Tinder 式单卡滑动（一键可切「自动连播流」）
-//   3. 全端统一手势/键盘：左/← 不会 · 右/→ 会 · 上/↑ 彻底斩掉 · 下/↓ 重读+例句 · 空格/点卡 亮中文 · Z 撤回
-//   4. 只读英文（高清自然发音优先 + Web Speech 自动降级），不读中文
-//   5. 轻量艾宾浩斯记忆曲线（1/2/4/7/15/30天）+ 不会词隐形插队（+6/+4张）+ 无限流断点续刷
-//   6. 真·沉浸式全屏锁死（禁止页面滚动、拦截返回键与 Esc，仅点「退出」展示战报后离开）
-//   7. 每次详细计数 + 历史刷词流水 + 云端 Neon Postgres 自动同步
+// v2 抖音式极简刷词体验：
+//   1. 9 本全阶段权威词库（中考+高中高频 / 高考3500 / 牛津3000 / CET-4 / CET-6 / 考研 / 雅思 / 托福 / GRE）
+//      懒加载分册 JSON，跨书共享掌握度，每本书独立断点，按会员 ID 云端严格隔离存储
+//   2. 「以刷为主」零纠结交互（默认纯手动，一键可切自动连播流）：
+//      - 触屏：上滑 = 下一张（自然刷过） · 下滑 = 回看上一张 · 双击卡片 = ✓ 会了
+//      - 电脑：↓ / 空格 / 滚轮下 = 下一张 · ↑ / 滚轮上 = 上一张 · ← / → / Enter / 双击 = ✓ 会了
+//      - 快捷：X 彻底斩掉 · E 展开例句/英解 · R 重读 · Z 撤回
+//   3. 自动连读：先读英文（高清自然发音优先 + Web Speech 降级）➔ 读完瞬间快速显示中文 ➔ 只读纯中文意思（自动剔除词性字母！）
+//   4. 艾宾浩斯记忆曲线：标「✓ 会了」按 1→2→4→7→15→30 天推后；未标会的自然留在词流里高频复见
+//   5. 真·沉浸式全屏锁死：禁页面滚动、拦浏览器返回键与 Esc，仅点左上角「退出」看战报后离开
 // ============================================================================
 
 (function () {
   const STORAGE_KEY = 'ZX_WORDFLOW_STATE_V1';
-  const SRS_INTERVALS = [1, 2, 4, 7, 15, 30]; // 天
+  const SRS_INTERVALS = [1, 2, 4, 7, 15, 30];
   const MAX_SESSIONS_KEEP = 120;
-  const MAX_UNDO = 30;
+  const MAX_HISTORY_BACK = 60;
 
-  const TIER_META = {
-    1: { code: 'T1', name: '中考极高频', short: 'T1 极高频', desc: '卷面必见核心动词/连词/基础实词', bg: '#fef2f2', fg: '#b91c1c', bd: '#fecaca', bar: '#ef4444' },
-    2: { code: 'T2', name: '中考高频主力', short: 'T2 中考主力', desc: '阅读完形拉开分差的主干词', bg: '#fff7ed', fg: '#c2410c', bd: '#fed7aa', bar: '#f97316' },
-    3: { code: 'T3', name: '考纲全面补全', short: 'T3 考纲补全', desc: '新课标话题词与低频扫盲词', bg: '#eff6ff', fg: '#1d4ed8', bd: '#bfdbfe', bar: '#3b82f6' },
-    4: { code: 'T4', name: '高中较高频', short: '高中高频', desc: '中考压轴阅读常客·只求看懂不强求拼写', bg: '#f5f3ff', fg: '#6d28d9', bd: '#ddd6fe', bar: '#8b5cf6' }
+  const TIER_STYLES = {
+    1: { code: 'T1', bg: '#fef2f2', fg: '#b91c1c', bd: '#fecaca', bar: '#ef4444' },
+    2: { code: 'T2', bg: '#fff7ed', fg: '#c2410c', bd: '#fed7aa', bar: '#f97316' },
+    3: { code: 'T3', bg: '#eff6ff', fg: '#1d4ed8', bd: '#bfdbfe', bar: '#3b82f6' },
+    4: { code: 'T4', bg: '#f5f3ff', fg: '#6d28d9', bd: '#ddd6fe', bar: '#8b5cf6' }
   };
+
+  // 分册词库内存缓存（zhongkao 默认内置 0 网络等待，其余 8 本点击时按需 fetch 并缓存）
+  const _BOOK_CACHE = {};
+  let _loadingBookId = '';
+  let _loadingBookErr = '';
+
+  function getCatalog() {
+    if (Array.isArray(window.WORDFLOW_BOOKS_CATALOG) && window.WORDFLOW_BOOKS_CATALOG.length) {
+      return window.WORDFLOW_BOOKS_CATALOG;
+    }
+    const meta = window.WORDFLOW_META || {};
+    return [{
+      id: 'zhongkao',
+      name: '中考考纲 + 高中高频',
+      badge: '📘 默认精编',
+      desc: '2022新课标中考必考 + 高中高频词',
+      color: '#4f46e5',
+      builtin: true,
+      count: meta.wordsOnly || (window.WORDFLOW_DECK || []).length,
+      phrases: meta.phrases || 0,
+      t1: meta.t1 || 0,
+      t2: meta.t2 || 0,
+      t3: meta.t3 || 0,
+      t4: meta.t4 || 0,
+      tierLabels: ['中考极高频', '中考高频主力', '考纲全面补全', '高中较高频']
+    }];
+  }
+
+  function getBookInfo(bookId) {
+    const cat = getCatalog();
+    return cat.find(b => b.id === bookId) || cat[0];
+  }
+
+  function getCachedDeck(bookId) {
+    const id = bookId || wfState.prefs.bookId || 'zhongkao';
+    if (id === 'zhongkao') {
+      return Array.isArray(window.WORDFLOW_DECK) ? window.WORDFLOW_DECK : [];
+    }
+    return Array.isArray(_BOOK_CACHE[id]) ? _BOOK_CACHE[id] : null;
+  }
+
+  async function ensureBookLoaded(bookId, rerender = true) {
+    const info = getBookInfo(bookId);
+    if (!info) return [];
+    if (info.builtin || info.id === 'zhongkao') {
+      return Array.isArray(window.WORDFLOW_DECK) ? window.WORDFLOW_DECK : [];
+    }
+    if (Array.isArray(_BOOK_CACHE[info.id])) {
+      return _BOOK_CACHE[info.id];
+    }
+    _loadingBookId = info.id;
+    _loadingBookErr = '';
+    if (rerender) renderWordFlowView();
+    try {
+      const res = await fetch(info.file || `/vocab_books/${info.id}.json`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const arr = await res.json();
+      if (!Array.isArray(arr)) throw new Error('词库格式异常');
+      _BOOK_CACHE[info.id] = arr;
+      _loadingBookId = '';
+      if (rerender) renderWordFlowView();
+      return arr;
+    } catch (err) {
+      _loadingBookId = '';
+      _loadingBookErr = `加载「${info.name}」失败，请检查网络后重试`;
+      if (rerender) renderWordFlowView();
+      return null;
+    }
+  }
 
   function getTodayStr() {
     const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
 
   function getDayNum(dateObj) {
@@ -38,11 +106,7 @@
 
   function formatDateTime(ts) {
     const d = new Date(ts);
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const dd = String(d.getDate()).padStart(2, '0');
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mi = String(d.getMinutes()).padStart(2, '0');
-    return `${mm}-${dd} ${hh}:${mi}`;
+    return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
 
   function formatDuration(sec) {
@@ -51,8 +115,7 @@
     const m = Math.floor(s / 60);
     const r = s % 60;
     if (m < 60) return r > 0 ? `${m}分${r}秒` : `${m}分钟`;
-    const h = Math.floor(m / 60);
-    return `${h}小时${m % 60}分`;
+    return `${Math.floor(m / 60)}小时${m % 60}分`;
   }
 
   function esc(str) {
@@ -64,24 +127,57 @@
       .replace(/'/g, '&#39;');
   }
 
+  // 提取用于语音朗读的「纯中文意思」：彻底剔除词性缩写 (n./v./vt./adj./phr. 等)、括号备注、领域标签，且只读前 2 个核心义项保证节奏干脆！
+  function extractCleanChineseForTts(rawCn) {
+    let s = String(rawCn || '').trim();
+    if (!s) return '';
+    // 去掉 [医] [经] 等方括号与括号内补充说明
+    s = s.replace(/\[[^\]]*\]/g, ' ')
+      .replace(/（[^）]*）/g, ' ')
+      .replace(/\([^)]*\)/g, ' ')
+      .replace(/<[^>]*>/g, ' ');
+    // 去掉英文词性前缀（支持 n.&v. / vt./vi./adj./adv./prep./conj./pron./num./art./int./interj./phr./aux./pl./abbr./modal v. 等）
+    s = s.replace(/(?:^|[；;，,\s])(?:(?:modal|aux)\s*)?(?:interj|conj|prep|pron|abbr|adj|adv|art|aux|num|phr|int|vt|vi|pl|v|n|a|s)\.(?:\s*&\s*(?:adj|adv|prep|conj|pron|num|vt|vi|v|n|a)\.)*/gi, '；');
+    s = s.replace(/短语[：:]|固定搭配[：:]/g, '');
+    s = s.replace(/\.{2,}|…+/g, '');
+    // 去掉残留孤立英文字母
+    s = s.replace(/[A-Za-z&/]+/g, ' ');
+    // 拆分义项，取前 2 个最核心、含汉字的短语朗读（控制在 ~12 字内，语速干脆不啰嗦）
+    const parts = s.split(/[；;，,、\n]+/)
+      .map(x => x.trim())
+      .filter(x => /[\u4e00-\u9fff]/.test(x));
+    if (!parts.length) return '';
+    const picked = [];
+    let len = 0;
+    for (const p of parts) {
+      if (picked.length >= 2) break;
+      if (picked.length >= 1 && len + p.length > 12) break;
+      picked.push(p);
+      len += p.length;
+    }
+    return picked.join('，');
+  }
+
   function defaultState() {
     return {
-      v: 1,
-      cards: {}, // id -> { lv, ok, no, seen, due, cut }
-      cursorId: '', // 当前线性考频流断点词 ID
-      round: 1,
+      v: 2,
+      cards: {}, // id -> { lv, ok, s, due, cut }（跨全部 9 本词书共享）
+      bookCursors: {}, // bookId -> wordId（每本词书独立断点）
+      bookRounds: {}, // bookId -> roundNum
       totalAllTime: 0,
-      daily: {}, // 'YYYY-MM-DD' -> { total, ok, no, cut, seen, dur }
-      sessions: [], // [{ ts, dur, total, uniq, ok, no, cut, seen, mode }]
+      daily: {}, // 'YYYY-MM-DD' -> { total, ok, cut, seen, dur }
+      sessions: [], // [{ ts, dur, total, uniq, ok, cut, seen, mode, bookId, bookName }]
       prefs: {
+        bookId: 'zhongkao',
         mode: 'manual', // 默认纯手动！可选 'auto'
         tiers: [1, 2, 3, 4],
         includePhrases: false,
         accent: 'uk', // 'uk' | 'us'
-        autoAudio: true,
-        revealSec: 1.5,
-        dwellSec: 1.0,
-        sort: 'freq' // 'freq' | 'wrong' | 'random'
+        autoAudio: true, // 自动读英文
+        readCn: true, // 读完英文后快速显示并朗读纯中文意思（默认开启！）
+        cnRate: 1.15,
+        dwellSec: 0.55, // 自动流读完中文后的切卡停顿
+        sort: 'freq' // 'freq' | 'unseen' | 'random'
       }
     };
   }
@@ -91,23 +187,27 @@
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return base;
-      const parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed !== 'object') return base;
-      base.cards = (parsed.cards && typeof parsed.cards === 'object') ? parsed.cards : {};
-      base.cursorId = typeof parsed.cursorId === 'string' ? parsed.cursorId : '';
-      base.round = Math.max(1, Number(parsed.round || 1));
-      base.totalAllTime = Math.max(0, Number(parsed.totalAllTime || 0));
-      base.daily = (parsed.daily && typeof parsed.daily === 'object') ? parsed.daily : {};
-      base.sessions = Array.isArray(parsed.sessions) ? parsed.sessions.slice(0, MAX_SESSIONS_KEEP) : [];
-      if (parsed.prefs && typeof parsed.prefs === 'object') {
-        base.prefs = Object.assign({}, base.prefs, parsed.prefs);
-        if (!Array.isArray(base.prefs.tiers) || base.prefs.tiers.length === 0) {
-          base.prefs.tiers = [1, 2, 3, 4];
-        }
+      const p = JSON.parse(raw);
+      if (!p || typeof p !== 'object') return base;
+      base.cards = (p.cards && typeof p.cards === 'object') ? p.cards : {};
+      base.bookCursors = (p.bookCursors && typeof p.bookCursors === 'object') ? Object.assign({}, p.bookCursors) : {};
+      base.bookRounds = (p.bookRounds && typeof p.bookRounds === 'object') ? Object.assign({}, p.bookRounds) : {};
+      // 兼容 v1 单书断点
+      if (p.cursorId && !base.bookCursors.zhongkao) base.bookCursors.zhongkao = p.cursorId;
+      if (p.round && !base.bookRounds.zhongkao) base.bookRounds.zhongkao = Math.max(1, Number(p.round));
+      base.totalAllTime = Math.max(0, Number(p.totalAllTime || 0));
+      base.daily = (p.daily && typeof p.daily === 'object') ? p.daily : {};
+      base.sessions = Array.isArray(p.sessions) ? p.sessions.slice(0, MAX_SESSIONS_KEEP) : [];
+      if (p.prefs && typeof p.prefs === 'object') {
+        base.prefs = Object.assign({}, base.prefs, p.prefs);
+        if (!Array.isArray(base.prefs.tiers) || !base.prefs.tiers.length) base.prefs.tiers = [1, 2, 3, 4];
         base.prefs.mode = base.prefs.mode === 'auto' ? 'auto' : 'manual';
         base.prefs.accent = base.prefs.accent === 'us' ? 'us' : 'uk';
-        base.prefs.revealSec = Math.min(3.5, Math.max(0.6, Number(base.prefs.revealSec || 1.5)));
-        base.prefs.dwellSec = Math.min(3.0, Math.max(0.5, Number(base.prefs.dwellSec || 1.0)));
+        // 若是旧版没有 readCn 字段，默认开启（按最新需求读完英文读纯中文）
+        if (p.prefs.readCn === undefined) base.prefs.readCn = true;
+        base.prefs.readCn = Boolean(base.prefs.readCn);
+        base.prefs.autoAudio = p.prefs.autoAudio !== false;
+        if (!['freq', 'unseen', 'random'].includes(base.prefs.sort)) base.prefs.sort = 'freq';
       }
     } catch (_) {}
     return base;
@@ -117,27 +217,11 @@
 
   function saveState() {
     try {
-      // 仅保留最近 90 天每日聚合，保持云同步 JSON 轻量
       const keys = Object.keys(wfState.daily).sort();
-      if (keys.length > 90) {
-        keys.slice(0, keys.length - 90).forEach(k => { delete wfState.daily[k]; });
-      }
-      if (wfState.sessions.length > MAX_SESSIONS_KEEP) {
-        wfState.sessions = wfState.sessions.slice(0, MAX_SESSIONS_KEEP);
-      }
+      if (keys.length > 90) keys.slice(0, keys.length - 90).forEach(k => { delete wfState.daily[k]; });
+      if (wfState.sessions.length > MAX_SESSIONS_KEEP) wfState.sessions = wfState.sessions.slice(0, MAX_SESSIONS_KEEP);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(wfState));
     } catch (_) {}
-  }
-
-  function getDeck() {
-    return Array.isArray(window.WORDFLOW_DECK) ? window.WORDFLOW_DECK : [];
-  }
-
-  function getDeckMap() {
-    const deck = getDeck();
-    const m = new Map();
-    for (const w of deck) m.set(w.id, w);
-    return m;
   }
 
   function computeStreakDays() {
@@ -147,110 +231,108 @@
       const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       const rec = wfState.daily[key];
-      if (rec && Number(rec.total || 0) > 0) {
-        streak++;
-      } else if (i === 0) {
-        // 今天还没刷不算断签，继续看昨天
-        continue;
-      } else {
-        break;
-      }
+      if (rec && Number(rec.total || 0) > 0) streak++;
+      else if (i === 0) continue;
+      else break;
     }
     return streak;
   }
 
-  function getSelectedPool(onlyWrongMode = false) {
-    const deck = getDeck();
-    const tierSet = new Set(wfState.prefs.tiers);
-    const incPh = Boolean(wfState.prefs.includePhrases);
-    return deck.filter(w => {
-      const c = wfState.cards[w.id];
-      if (c && c.cut) return false;
-      if (onlyWrongMode) return Boolean(c && Number(c.no || 0) > 0 && Number(c.lv || 0) < 2);
-      if (w.p && !incPh) return false;
-      if (!w.p && !tierSet.has(w.t)) return false;
-      return true;
-    });
-  }
-
-  function getPoolStats() {
-    const deck = getDeck();
+  function getActiveBookStats(bookId, deck) {
+    const info = getBookInfo(bookId);
     const todayNum = getDayNum();
-    const todayRec = wfState.daily[getTodayStr()] || { total: 0, ok: 0, no: 0, cut: 0, seen: 0, dur: 0 };
-    let mastered = 0;
-    let cutCount = 0;
-    let wrongCount = 0;
-    let dueCount = 0;
-    let coveredWords = 0;
-    const tierStats = {
-      1: { total: 0, known: 0, covered: 0 },
-      2: { total: 0, known: 0, covered: 0 },
-      3: { total: 0, known: 0, covered: 0 },
-      4: { total: 0, known: 0, covered: 0 }
-    };
-    let phraseTotal = 0;
-    let phraseKnown = 0;
+    const todayRec = wfState.daily[getTodayStr()] || { total: 0, ok: 0, cut: 0, seen: 0, dur: 0 };
 
+    // 全局已会/已斩统计（跨所有词书）
+    let globalKnown = 0;
+    let globalCut = 0;
+    for (const k of Object.keys(wfState.cards)) {
+      const c = wfState.cards[k];
+      if (!c) continue;
+      if (c.cut) { globalCut++; globalKnown++; }
+      else if (Number(c.lv || 0) >= 1) globalKnown++;
+    }
+
+    const tierStats = {
+      1: { total: info.t1 || 0, known: 0, seen: 0 },
+      2: { total: info.t2 || 0, known: 0, seen: 0 },
+      3: { total: info.t3 || 0, known: 0, seen: 0 },
+      4: { total: info.t4 || 0, known: 0, seen: 0 }
+    };
     const tierSet = new Set(wfState.prefs.tiers);
-    const incPh = Boolean(wfState.prefs.includePhrases);
+    const incPh = info.id === 'zhongkao' && Boolean(wfState.prefs.includePhrases);
+
     let activeTotal = 0;
     let activeCovered = 0;
+    let bookKnown = 0;
+    let bookCut = 0;
+    let bookDue = 0;
+    let bookSeenNotKnown = 0;
+    let phraseTotal = info.phrases || 0;
 
-    for (const w of deck) {
-      const c = wfState.cards[w.id];
-      const isCut = Boolean(c && c.cut);
-      const isKnown = isCut || Boolean(c && Number(c.lv || 0) >= 1);
-      const isTouched = Boolean(c && (c.cut || c.ok || c.no || c.seen));
-      if (isCut) cutCount++;
-      if (isKnown) mastered++;
-      if (isTouched) coveredWords++;
-      if (!isCut && c && Number(c.no || 0) > 0 && Number(c.lv || 0) < 2) wrongCount++;
+    if (Array.isArray(deck)) {
+      tierStats[1].total = tierStats[2].total = tierStats[3].total = tierStats[4].total = 0;
+      phraseTotal = 0;
+      for (const w of deck) {
+        const c = wfState.cards[w.id];
+        const isCut = Boolean(c && c.cut);
+        const isKnown = isCut || Boolean(c && Number(c.lv || 0) >= 1);
+        const isTouched = Boolean(c && (c.cut || c.ok || c.no || c.seen || c.s));
+        if (isCut) bookCut++;
+        if (isKnown) bookKnown++;
+        else if (isTouched) bookSeenNotKnown++;
 
-      const inActive = (w.p ? incPh : tierSet.has(w.t));
-      if (inActive) {
-        activeTotal++;
-        if (isTouched) activeCovered++;
-        if (!isCut && c && Number(c.due || 0) > 0 && Number(c.due) <= todayNum) dueCount++;
+        const inActive = w.p ? incPh : tierSet.has(w.t);
+        if (inActive) {
+          activeTotal++;
+          if (isTouched) activeCovered++;
+          if (!isCut && c && Number(c.due || 0) > 0 && Number(c.due) <= todayNum) bookDue++;
+        }
+        if (w.p) phraseTotal++;
+        else if (tierStats[w.t]) {
+          tierStats[w.t].total++;
+          if (isKnown) tierStats[w.t].known++;
+          if (isTouched) tierStats[w.t].seen++;
+        }
       }
-
-      if (w.p) {
-        phraseTotal++;
-        if (isKnown) phraseKnown++;
-      } else if (tierStats[w.t]) {
-        tierStats[w.t].total++;
-        if (isKnown) tierStats[w.t].known++;
-        if (isTouched) tierStats[w.t].covered++;
+    } else {
+      for (const t of [1, 2, 3, 4]) {
+        if (tierSet.has(t)) activeTotal += tierStats[t].total;
       }
+      if (incPh) activeTotal += phraseTotal;
     }
 
     return {
-      deckTotal: deck.length,
       todayTotal: Number(todayRec.total || 0),
       todayOk: Number(todayRec.ok || 0),
-      todayNo: Number(todayRec.no || 0),
       todayCut: Number(todayRec.cut || 0),
+      todaySeen: Number(todayRec.seen || 0) + Number(todayRec.no || 0),
       todayDur: Number(todayRec.dur || 0),
       allTime: wfState.totalAllTime,
       streak: computeStreakDays(),
-      mastered,
-      cutCount,
-      wrongCount,
-      dueCount,
-      coveredWords,
+      globalKnown,
+      globalCut,
       activeTotal,
       activeCovered,
+      bookKnown,
+      bookCut,
+      bookDue,
+      bookSeenNotKnown,
       tierStats,
-      phraseTotal,
-      phraseKnown
+      phraseTotal
     };
   }
 
   // ==========================================================================
-  // 🔊 英文纯发音引擎（高清在线词典发音优先 + 系统 Web Speech 自动降级，绝不读中文）
+  // 🔊 英文 + 纯中文连读引擎
+  //    时序：播放英文 ➔ 播完后 180ms 快速弹出中文 ➔ 只朗读纯中文意思（不含词性！）
   // ==========================================================================
   let _audioEl = null;
   let _audioToken = 0;
-  let _fallbackTimer = null;
+  let _enFallbackTimer = null;
+  let _enSafetyDoneTimer = null;
+  let _cnDelayTimer = null;
+  let _cnSafetyDoneTimer = null;
 
   function ensureAudioEl() {
     if (!_audioEl) {
@@ -260,22 +342,24 @@
     return _audioEl;
   }
 
-  function unlockAudioContext() {
+  function unlockAudio() {
     try {
       const el = ensureAudioEl();
       el.muted = false;
       if (window.speechSynthesis && window.speechSynthesis.paused) {
         window.speechSynthesis.resume();
       }
+      // 预热语音列表（Safari/Chrome 首次调用 getVoices 会触发加载）
+      if (window.speechSynthesis) window.speechSynthesis.getVoices();
     } catch (_) {}
   }
 
-  function stopEnglishAudio() {
+  function stopAllAudio() {
     _audioToken++;
-    if (_fallbackTimer) {
-      clearTimeout(_fallbackTimer);
-      _fallbackTimer = null;
-    }
+    if (_enFallbackTimer) { clearTimeout(_enFallbackTimer); _enFallbackTimer = null; }
+    if (_enSafetyDoneTimer) { clearTimeout(_enSafetyDoneTimer); _enSafetyDoneTimer = null; }
+    if (_cnDelayTimer) { clearTimeout(_cnDelayTimer); _cnDelayTimer = null; }
+    if (_cnSafetyDoneTimer) { clearTimeout(_cnSafetyDoneTimer); _cnSafetyDoneTimer = null; }
     try {
       if (_audioEl) {
         _audioEl.pause();
@@ -289,65 +373,136 @@
     } catch (_) {}
   }
 
-  function speakViaWebSpeech(text, accent) {
+  function speakWebSpeech(text, lang, rate, token, onDone) {
+    let called = false;
+    const finish = () => {
+      if (called) return;
+      called = true;
+      if (token === _audioToken && typeof onDone === 'function') onDone();
+    };
     try {
-      if (!window.speechSynthesis) return;
+      if (!window.speechSynthesis || !text) { finish(); return; }
       window.speechSynthesis.cancel();
       const utt = new SpeechSynthesisUtterance(text);
-      utt.lang = accent === 'us' ? 'en-US' : 'en-GB';
-      utt.rate = 0.94;
+      utt.lang = lang;
+      utt.rate = rate;
       const voices = window.speechSynthesis.getVoices() || [];
-      const targetPrefix = accent === 'us' ? 'en-US' : 'en-GB';
-      const picked = voices.find(v => v.lang === targetPrefix && /Samantha|Daniel|Serena|Alex|Karen|Google|Microsoft/i.test(v.name))
-        || voices.find(v => v.lang && v.lang.startsWith(targetPrefix))
-        || voices.find(v => v.lang && v.lang.startsWith('en'));
-      if (picked) utt.voice = picked;
+      if (lang.startsWith('zh')) {
+        const picked = voices.find(v => /zh[-_]?CN/i.test(v.lang) && /Tingting|Ting-Ting|Xiaoxiao|Yunxi|Google|Sinji|Meijia|Lili/i.test(v.name))
+          || voices.find(v => /zh[-_]?CN/i.test(v.lang))
+          || voices.find(v => /^zh/i.test(v.lang));
+        try { if (picked) utt.voice = picked; } catch (_) {}
+      } else {
+        const prefix = lang === 'en-US' ? 'en-US' : 'en-GB';
+        const picked = voices.find(v => v.lang === prefix && /Daniel|Serena|Samantha|Alex|Karen|Google|Microsoft/i.test(v.name))
+          || voices.find(v => v.lang && v.lang.startsWith(prefix))
+          || voices.find(v => v.lang && v.lang.startsWith('en'));
+        try { if (picked) utt.voice = picked; } catch (_) {}
+      }
+      utt.onend = finish;
+      utt.onerror = finish;
       window.speechSynthesis.speak(utt);
-    } catch (_) {}
+      const maxWait = lang.startsWith('zh')
+        ? Math.min(3200, Math.max(1100, text.length * 240))
+        : Math.min(2600, Math.max(950, text.length * 140));
+      const tId = setTimeout(finish, maxWait);
+      if (lang.startsWith('zh')) _cnSafetyDoneTimer = tId;
+      else _enSafetyDoneTimer = tId;
+    } catch (_) {
+      finish();
+    }
   }
 
-  function speakEnglish(text, accentOverride) {
+  function playEnglishOnce(text, accent, token, onDone) {
     const clean = String(text || '').replace(/\s*\([^)]*\)/g, '').trim();
-    if (!clean) return;
-    stopEnglishAudio();
-    const myToken = _audioToken;
-    const accent = accentOverride || wfState.prefs.accent || 'uk';
-    const typeCode = accent === 'us' ? 2 : 1; // 1=英音, 2=美音
+    if (!clean) { if (onDone) onDone(); return; }
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      if (_enFallbackTimer) { clearTimeout(_enFallbackTimer); _enFallbackTimer = null; }
+      if (_enSafetyDoneTimer) { clearTimeout(_enSafetyDoneTimer); _enSafetyDoneTimer = null; }
+      if (token === _audioToken && typeof onDone === 'function') onDone();
+    };
+    const lang = accent === 'us' ? 'en-US' : 'en-GB';
+    const typeCode = accent === 'us' ? 2 : 1;
 
-    // 优先使用在线高清真人/自然英文发音，离线或超 1.1 秒未响应自动降级浏览器英文语音
     if (navigator.onLine !== false) {
       try {
         const el = ensureAudioEl();
         let started = false;
         const doFallback = () => {
-          if (started || myToken !== _audioToken) return;
+          if (started || finished || token !== _audioToken) return;
           started = true;
-          try { el.pause(); } catch (_) {}
-          speakViaWebSpeech(clean, accent);
+          try { el.pause(); el.onplaying = el.onerror = el.onended = null; } catch (_) {}
+          speakWebSpeech(clean, lang, 0.96, token, finish);
         };
         el.onplaying = () => {
           started = true;
-          if (_fallbackTimer) { clearTimeout(_fallbackTimer); _fallbackTimer = null; }
+          if (_enFallbackTimer) { clearTimeout(_enFallbackTimer); _enFallbackTimer = null; }
+          _enSafetyDoneTimer = setTimeout(finish, 2600);
         };
+        el.onended = finish;
         el.onerror = doFallback;
-        _fallbackTimer = setTimeout(doFallback, 1150);
+        _enFallbackTimer = setTimeout(doFallback, 650);
         el.src = `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(clean)}&type=${typeCode}`;
         const p = el.play();
         if (p && typeof p.catch === 'function') p.catch(doFallback);
         return;
       } catch (_) {}
     }
-    speakViaWebSpeech(clean, accent);
+    speakWebSpeech(clean, lang, 0.96, token, finish);
+  }
+
+  function playChineseMeaningOnly(rawCn, token, onDone) {
+    const cleanCn = extractCleanChineseForTts(rawCn);
+    if (!cleanCn || !wfState.prefs.readCn) {
+      if (token === _audioToken && typeof onDone === 'function') onDone();
+      return;
+    }
+    speakWebSpeech(cleanCn, 'zh-CN', Number(wfState.prefs.cnRate || 1.15), token, onDone);
+  }
+
+  // 完整单卡朗读流程：读英文 ➔ 读完 180ms 快速显示中文 ➔ 朗读纯中文意思 ➔ 通知 onSequenceDone
+  function runCardAudioSequence(word, onReveal, onSequenceDone) {
+    stopAllAudio();
+    const myToken = _audioToken;
+    const afterEnglish = () => {
+      if (myToken !== _audioToken || !SESSION.active) return;
+      _cnDelayTimer = setTimeout(() => {
+        if (myToken !== _audioToken || !SESSION.active) return;
+        if (typeof onReveal === 'function') onReveal();
+        playChineseMeaningOnly(word.cn, myToken, () => {
+          if (myToken === _audioToken && typeof onSequenceDone === 'function') onSequenceDone();
+        });
+      }, 160);
+    };
+
+    if (wfState.prefs.autoAudio) {
+      playEnglishOnce(word.en, wfState.prefs.accent || 'uk', myToken, afterEnglish);
+    } else {
+      // 即使关闭英文朗读，也在 320ms 后快速亮出中文（并按开关决定是否读中文）
+      _cnDelayTimer = setTimeout(() => {
+        if (myToken !== _audioToken || !SESSION.active) return;
+        if (typeof onReveal === 'function') onReveal();
+        playChineseMeaningOnly(word.cn, myToken, () => {
+          if (myToken === _audioToken && typeof onSequenceDone === 'function') onSequenceDone();
+        });
+      }, 320);
+    }
   }
 
   // ==========================================================================
-  // 🧠 运行时沉浸会话状态 & 无限流记忆曲线队列
+  // 🧠 运行时沉浸会话状态（抖音式上下无限流 + 艾宾浩斯记忆曲线）
   // ==========================================================================
   const SESSION = {
     active: false,
-    onlyWrong: false,
-    queue: [], // 待出词对象列表（头部为当前卡）
-    streamList: [], // 线性考频底池（无限循环续刷用）
+    bookId: 'zhongkao',
+    bookName: '中考考纲 + 高中高频',
+    deck: [],
+    onlyReviewUnknown: false,
+    queue: [],
+    streamList: [],
     streamIdx: 0,
     revealed: false,
     showExample: false,
@@ -358,17 +513,17 @@
     startedAt: 0,
     total: 0,
     ok: 0,
-    no: 0,
     cut: 0,
     seen: 0,
     uniqIds: new Set(),
-    sessionMissMap: {}, // id -> 本次连续不会次数（控制隐形插队距离）
-    undoStack: [],
+    historyStack: [], // 用于「下滑 / ↑ 回看上一张」与「Z 撤回」
     savedScrollY: 0,
     historyGuarded: false,
-    autoTimer: null,
-    autoPhase: 'idle', // 'think' | 'dwell' | 'idle'
-    lockToastTimer: null
+    autoNextTimer: null,
+    lockToastTimer: null,
+    lastWheelAt: 0,
+    lastTapAt: 0,
+    singleTapTimer: null
   };
 
   function shuffleArray(arr) {
@@ -380,57 +535,85 @@
     return a;
   }
 
-  function buildInitialQueue(onlyWrongMode) {
-    const pool = getSelectedPool(onlyWrongMode);
-    if (!pool.length) return { stream: [], startIdx: 0, queue: [] };
-
+  function buildQueueForBook(bookId, deck, onlyReviewUnknown) {
     const todayNum = getDayNum();
-    const sortMode = onlyWrongMode ? 'wrong' : (wfState.prefs.sort || 'freq');
+    const tierSet = new Set(wfState.prefs.tiers);
+    const incPh = bookId === 'zhongkao' && Boolean(wfState.prefs.includePhrases);
+    const sortMode = wfState.prefs.sort || 'freq';
+
+    // 过滤：已斩掉的永远跳过；已标「会了」且未到记忆曲线复习日的自动跳过（书越读越薄！）
+    const rawPool = deck.filter(w => {
+      if (w.p && !incPh) return false;
+      if (!w.p && !tierSet.has(w.t)) return false;
+      const c = wfState.cards[w.id];
+      if (c && c.cut) return false;
+      if (onlyReviewUnknown) {
+        return Boolean(c && Number(c.lv || 0) === 0 && (c.s || c.seen || c.no));
+      }
+      // 记忆曲线：已会且尚未到期的暂时隐藏，到期自动浮出！
+      if (c && Number(c.lv || 0) >= 1 && Number(c.due || 0) > todayNum) {
+        return false;
+      }
+      return true;
+    });
+
+    // 若所选梯队全部都已标会且未到期，退回包含未斩全部词方便继续通读
+    const pool = rawPool.length ? rawPool : deck.filter(w => {
+      if (w.p && !incPh) return false;
+      if (!w.p && !tierSet.has(w.t)) return false;
+      const c = wfState.cards[w.id];
+      return !(c && c.cut);
+    });
+    if (!pool.length) return { stream: [], startIdx: 0, queue: [] };
 
     let stream = pool.slice();
     let startIdx = 0;
 
-    if (sortMode === 'wrong') {
+    if (sortMode === 'random') {
+      stream = shuffleArray(pool);
+    } else if (sortMode === 'unseen') {
       stream.sort((a, b) => {
         const ca = wfState.cards[a.id] || {};
         const cb = wfState.cards[b.id] || {};
-        return (Number(cb.no || 0) - Number(ca.no || 0))
-          || (Number(ca.lv || 0) - Number(cb.lv || 0))
-          || (a.r - b.r);
+        const sa = Number(ca.s || ca.seen || 0) + Number(ca.ok || 0);
+        const sb = Number(cb.s || cb.seen || 0) + Number(cb.ok || 0);
+        return (sa - sb) || (a.r - b.r);
       });
-    } else if (sortMode === 'random') {
-      stream = shuffleArray(pool);
     } else {
-      // 'freq': 考频 T1 -> T2 -> T3 -> T4 线性推进 + 断点续刷
       stream.sort((a, b) => a.r - b.r);
-      if (wfState.cursorId) {
-        const found = stream.findIndex(w => w.id === wfState.cursorId);
-        if (found >= 0) startIdx = found;
+      const savedCursor = wfState.bookCursors[bookId];
+      if (savedCursor && !onlyReviewUnknown) {
+        // 如果断点词刚被标会跳过，则定位到考频紧随其后的下一个词！
+        const exact = stream.findIndex(w => w.id === savedCursor);
+        if (exact >= 0) {
+          startIdx = exact;
+        } else {
+          const orig = deck.find(w => w.id === savedCursor);
+          if (orig) {
+            const nextPos = stream.findIndex(w => w.r >= orig.r);
+            startIdx = nextPos >= 0 ? nextPos : 0;
+          }
+        }
       }
     }
 
-    // 记忆曲线：将「今日已到期需复习」的词优先置入队列前部（最多先混入 20 个，避免一次堆积太多打消翻新词的爽感）
+    // 记忆曲线到期复习词优先混入前部（最多 20 个，不打断翻新词节奏）
     const dueWords = [];
     const dueIds = new Set();
-    if (!onlyWrongMode && sortMode === 'freq') {
+    if (!onlyReviewUnknown && sortMode === 'freq') {
       for (const w of stream) {
         const c = wfState.cards[w.id];
-        if (c && !c.cut && Number(c.due || 0) > 0 && Number(c.due) <= todayNum) {
+        if (c && !c.cut && Number(c.lv || 0) >= 1 && Number(c.due || 0) > 0 && Number(c.due) <= todayNum) {
           dueWords.push(w);
         }
       }
-      dueWords.sort((a, b) => {
-        const ca = wfState.cards[a.id] || {};
-        const cb = wfState.cards[b.id] || {};
-        return (Number(ca.due || 0) - Number(cb.due || 0)) || (Number(cb.no || 0) - Number(ca.no || 0));
-      });
+      dueWords.sort((a, b) => Number((wfState.cards[a.id] || {}).due || 0) - Number((wfState.cards[b.id] || {}).due || 0));
       dueWords.slice(0, 20).forEach(w => dueIds.add(w.id));
     }
 
     const queue = [];
     dueWords.slice(0, 20).forEach(w => queue.push({ word: w, tag: 'due', isStream: false }));
 
-    // 预填充 28 张线性底池词
     let idx = startIdx;
     let added = 0;
     let safety = 0;
@@ -447,35 +630,37 @@
   }
 
   function refillQueueIfNeeded() {
-    const alive = SESSION.streamList.filter(w => !(wfState.cards[w.id] && wfState.cards[w.id].cut));
+    const todayNum = getDayNum();
+    const alive = SESSION.streamList.filter(w => {
+      const c = wfState.cards[w.id];
+      if (!c) return true;
+      if (c.cut) return false;
+      if (Number(c.lv || 0) >= 1 && Number(c.due || 0) > todayNum && SESSION.streamList.length > 5) return false;
+      return true;
+    });
     if (!alive.length) return;
     if (SESSION.streamList.length !== alive.length) {
       SESSION.streamList = alive;
       SESSION.streamIdx = SESSION.streamIdx % alive.length;
     }
     while (SESSION.queue.length < 18) {
-      const prevIdx = SESSION.streamIdx;
+      const prev = SESSION.streamIdx;
       const w = SESSION.streamList[SESSION.streamIdx % SESSION.streamList.length];
       SESSION.streamIdx = (SESSION.streamIdx + 1) % SESSION.streamList.length;
-      if (SESSION.streamIdx === 0 && prevIdx > 0 && !SESSION.onlyWrong && wfState.prefs.sort === 'freq') {
-        wfState.round = (wfState.round || 1) + 1;
+      if (SESSION.streamIdx === 0 && prev > 0 && !SESSION.onlyReviewUnknown && wfState.prefs.sort === 'freq') {
+        wfState.bookRounds[SESSION.bookId] = (wfState.bookRounds[SESSION.bookId] || 1) + 1;
       }
-      // 避免紧挨着重复同一词
       const last = SESSION.queue[SESSION.queue.length - 1];
       if (last && last.word.id === w.id && SESSION.streamList.length > 1) continue;
       SESSION.queue.push({ word: w, tag: 'stream', isStream: true });
     }
   }
 
-  // ==========================================================================
-  // ⏱️ 自动连播流定时器（用户可一键切换，默认关闭走纯手动模式）
-  // ==========================================================================
-  function clearAutoTimer() {
-    if (SESSION.autoTimer) {
-      clearTimeout(SESSION.autoTimer);
-      SESSION.autoTimer = null;
+  function clearAutoNextTimer() {
+    if (SESSION.autoNextTimer) {
+      clearTimeout(SESSION.autoNextTimer);
+      SESSION.autoNextTimer = null;
     }
-    SESSION.autoPhase = 'idle';
     const bar = document.getElementById('wfAutoProgressFill');
     if (bar) {
       bar.style.transition = 'none';
@@ -483,48 +668,28 @@
     }
   }
 
-  function startAutoFlowForCurrentCard() {
-    clearAutoTimer();
+  function scheduleAutoAdvanceIfEnabled() {
+    clearAutoNextTimer();
     if (!SESSION.active || wfState.prefs.mode !== 'auto' || SESSION.paused || SESSION.exitSummaryOpen || SESSION.settingsOpen || SESSION.animating) {
       return;
     }
+    const ms = Math.round(Math.max(0.25, Number(wfState.prefs.dwellSec || 0.55)) * 1000);
     const bar = document.getElementById('wfAutoProgressFill');
-    if (!SESSION.revealed) {
-      SESSION.autoPhase = 'think';
-      const ms = Math.round((wfState.prefs.revealSec || 1.5) * 1000);
-      if (bar) {
-        bar.className = 'wf-auto-bar-fill is-think';
-        bar.style.transition = 'none';
-        bar.style.width = '0%';
-        void bar.offsetWidth;
-        bar.style.transition = `width ${ms}ms linear`;
-        bar.style.width = '100%';
-      }
-      SESSION.autoTimer = setTimeout(() => {
-        if (!SESSION.active || SESSION.paused || wfState.prefs.mode !== 'auto') return;
-        revealCurrentCard(false);
-        startAutoFlowForCurrentCard();
-      }, ms);
-    } else {
-      SESSION.autoPhase = 'dwell';
-      const ms = Math.round((wfState.prefs.dwellSec || 1.0) * 1000);
-      if (bar) {
-        bar.className = 'wf-auto-bar-fill is-dwell';
-        bar.style.transition = 'none';
-        bar.style.width = '100%';
-        void bar.offsetWidth;
-        bar.style.transition = `width ${ms}ms linear`;
-        bar.style.width = '0%';
-      }
-      SESSION.autoTimer = setTimeout(() => {
-        if (!SESSION.active || SESSION.paused || wfState.prefs.mode !== 'auto') return;
-        commitCardAction('seen');
-      }, ms);
+    if (bar) {
+      bar.style.transition = 'none';
+      bar.style.width = '0%';
+      void bar.offsetWidth;
+      bar.style.transition = `width ${ms}ms linear`;
+      bar.style.width = '100%';
     }
+    SESSION.autoNextTimer = setTimeout(() => {
+      if (!SESSION.active || wfState.prefs.mode !== 'auto' || SESSION.paused || SESSION.exitSummaryOpen || SESSION.settingsOpen) return;
+      triggerTransition('seen');
+    }, ms);
   }
 
   // ==========================================================================
-  // 🔒 真·沉浸式锁定：禁止底层滚动、拦截浏览器返回键与 Esc
+  // 🔒 真·沉浸式全屏锁死（禁滚、拦返回键、禁 Esc 退出）
   // ==========================================================================
   function lockPageEnvironment() {
     window.__ZX_WORDFLOW_LOCKED = true;
@@ -532,7 +697,6 @@
     document.documentElement.classList.add('wf-scroll-locked');
     document.body.classList.add('wf-scroll-locked');
     document.body.style.top = `-${SESSION.savedScrollY}px`;
-
     if (!SESSION.historyGuarded) {
       try {
         history.pushState({ zxWordFlowGuard: true, ts: Date.now() }, '', window.location.href);
@@ -547,152 +711,111 @@
     document.body.classList.remove('wf-scroll-locked');
     document.body.style.top = '';
     window.scrollTo(0, SESSION.savedScrollY || 0);
-
     try {
       if (document.fullscreenElement && document.exitFullscreen) {
         document.exitFullscreen().catch(() => {});
       }
     } catch (_) {}
-
     if (SESSION.historyGuarded) {
       SESSION.historyGuarded = false;
       try {
-        if (history.state && history.state.zxWordFlowGuard) {
-          history.back();
-        }
+        if (history.state && history.state.zxWordFlowGuard) history.back();
       } catch (_) {}
     }
   }
 
-  function showLockNotice(msg) {
+  function showStageToast(msg) {
     const el = document.getElementById('wfStageToast');
     if (!el) return;
     el.textContent = msg;
     el.classList.add('show');
     if (SESSION.lockToastTimer) clearTimeout(SESSION.lockToastTimer);
-    SESSION.lockToastTimer = setTimeout(() => {
-      el.classList.remove('show');
-    }, 1800);
+    SESSION.lockToastTimer = setTimeout(() => el.classList.remove('show'), 1600);
   }
 
-  // 监听 popstate：沉浸锁定期间拦截任何“返回/侧滑后退”操作！
   window.addEventListener('popstate', (e) => {
     if (!SESSION.active) return;
     e.stopImmediatePropagation();
     try {
       history.pushState({ zxWordFlowGuard: true, ts: Date.now() }, '', window.location.href);
     } catch (_) {}
-    showLockNotice('🔒 沉浸刷词已锁定，请点击左上角「退出」结束');
+    showStageToast('🔒 沉浸刷词已锁定，请点击左上角「退出」结束');
   }, true);
 
-  // 监听全局键盘快捷键（沉浸模式期间完全接管）
+  // 键盘快捷键：
+  //   ↓ / 空格 = 自然刷下一张（不会的就这么顺滑刷！）
+  //   ↑ = 回看上一张
+  //   ← / → / Enter = 标记「✓ 会了」（左右按键均标会，符合用户习惯）
+  //   X = 彻底斩掉（永久跳过） | E = 展开例句/英解 | R = 重读 | Z / Backspace = 撤回
   window.addEventListener('keydown', (e) => {
     if (!SESSION.active) return;
-    const key = e.key;
-
-    // 屏蔽 Esc 直接退出（防止误触退出沉浸模式）
-    if (key === 'Escape') {
+    const k = e.key;
+    if (k === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
       if (SESSION.settingsOpen) {
         SESSION.settingsOpen = false;
         renderStageOverlays();
-        startAutoFlowForCurrentCard();
+        scheduleAutoAdvanceIfEnabled();
       } else if (!SESSION.exitSummaryOpen) {
-        showLockNotice('🔒 请点击左上角「退出」结束本次刷词');
+        showStageToast('🔒 请点击左上角「退出」结束本次刷词');
       }
       return;
     }
-
     if (SESSION.exitSummaryOpen || SESSION.settingsOpen) return;
 
-    if (key === 'ArrowLeft') {
+    if (k === 'ArrowDown' || k === ' ' || k === 'Spacebar') {
       e.preventDefault();
-      triggerAnimatedAction('no');
-    } else if (key === 'ArrowRight') {
+      triggerTransition('seen');
+    } else if (k === 'ArrowUp') {
       e.preventDefault();
-      triggerAnimatedAction('ok');
-    } else if (key === 'ArrowUp') {
+      goBackPreviousCard(false);
+    } else if (k === 'ArrowLeft' || k === 'ArrowRight' || k === 'Enter') {
       e.preventDefault();
-      triggerAnimatedAction('cut');
-    } else if (key === 'ArrowDown') {
+      triggerMarkKnownWithBurst();
+    } else if (k === 'x' || k === 'X') {
       e.preventDefault();
-      handleDownInspect();
-    } else if (key === ' ' || key === 'Spacebar') {
+      triggerTransition('cut');
+    } else if (k === 'e' || k === 'E') {
       e.preventDefault();
-      handleCardPrimaryTap();
-    } else if (key === 'z' || key === 'Z' || key === 'Backspace') {
+      toggleExampleBox();
+    } else if (k === 'r' || k === 'R') {
       e.preventDefault();
-      undoLastAction();
-    } else if (key === 'r' || key === 'R') {
+      replayCurrentCardFull();
+    } else if (k === 'z' || k === 'Z' || k === 'Backspace') {
       e.preventDefault();
-      replayCurrentAudio();
-    } else if (key === 'p' || key === 'P') {
+      goBackPreviousCard(true);
+    } else if (k === 'p' || k === 'P') {
       e.preventDefault();
       toggleAutoPause();
     }
   }, true);
 
   // ==========================================================================
-  // 🎯 核心动作：揭晓中文 / 展开例句 / 判定(会·不会·斩·过眼) / 撤回
+  // 🎯 单卡交互动作（自然刷过 / 双击·左右键标会 / 斩掉 / 回看撤回 / 展开例句）
   // ==========================================================================
-  function getCurrentEntry() {
-    return SESSION.queue[0] || null;
-  }
-
-  function replayCurrentAudio() {
-    const cur = getCurrentEntry();
-    if (!cur) return;
-    speakEnglish(cur.word.en);
-    const spk = document.getElementById('wfSpeakerBtn');
-    if (spk) {
-      spk.classList.remove('pulse');
-      void spk.offsetWidth;
-      spk.classList.add('pulse');
-    }
-  }
-
-  function revealCurrentCard(restartAutoIfNeeded = true) {
+  function revealMeaningNow() {
     if (SESSION.revealed) return;
     SESSION.revealed = true;
-    const wrap = document.getElementById('wfMeaningZone');
-    if (wrap) wrap.classList.add('is-revealed');
-    const hint = document.getElementById('wfTapHint');
-    if (hint) {
-      hint.textContent = wfState.prefs.mode === 'auto'
-        ? (SESSION.paused ? '已暂停 · 点卡继续播放' : '点卡或空格暂停 · ↓ 看例句')
-        : '← 不会 · → 会 · ↑ 斩掉 · ↓ 看例句';
-    }
-    if (restartAutoIfNeeded && wfState.prefs.mode === 'auto' && !SESSION.paused) {
-      startAutoFlowForCurrentCard();
-    }
+    const mz = document.getElementById('wfMeaningZone');
+    if (mz) mz.classList.add('is-revealed');
   }
 
-  function handleCardPrimaryTap() {
-    if (SESSION.animating || SESSION.exitSummaryOpen || SESSION.settingsOpen) return;
-    if (!SESSION.revealed) {
-      revealCurrentCard(true);
-      return;
-    }
-    if (wfState.prefs.mode === 'auto') {
-      toggleAutoPause();
-    } else {
-      // 纯手动模式下已亮中文后再点卡：重读英文发音，手感清脆
-      replayCurrentAudio();
-    }
-  }
-
-  function handleDownInspect() {
-    if (SESSION.animating || SESSION.exitSummaryOpen || SESSION.settingsOpen) return;
-    const cur = getCurrentEntry();
+  function replayCurrentCardFull() {
+    const cur = SESSION.queue[0];
     if (!cur) return;
-    SESSION.revealed = true;
+    clearAutoNextTimer();
+    const spk = document.getElementById('wfSpeakerBtn');
+    if (spk) { spk.classList.remove('pulse'); void spk.offsetWidth; spk.classList.add('pulse'); }
+    runCardAudioSequence(cur.word, revealMeaningNow, scheduleAutoAdvanceIfEnabled);
+  }
+
+  function toggleExampleBox() {
+    if (!SESSION.active || SESSION.animating) return;
+    revealMeaningNow();
     SESSION.showExample = !SESSION.showExample;
-    const wrap = document.getElementById('wfMeaningZone');
-    if (wrap) wrap.classList.add('is-revealed');
-    const exBox = document.getElementById('wfExampleBox');
-    if (exBox) exBox.classList.toggle('is-open', SESSION.showExample);
-    replayCurrentAudio();
+    const box = document.getElementById('wfExampleBox');
+    if (box) box.classList.toggle('is-open', SESSION.showExample);
   }
 
   function toggleAutoPause() {
@@ -701,68 +824,82 @@
     const btn = document.getElementById('wfPausePill');
     if (btn) btn.textContent = SESSION.paused ? '▶ 继续' : '⏸ 暂停';
     if (SESSION.paused) {
-      clearAutoTimer();
-      showLockNotice('⏸ 自动播放已暂停');
+      clearAutoNextTimer();
+      stopAllAudio();
+      showStageToast('⏸ 自动刷词已暂停');
     } else {
-      startAutoFlowForCurrentCard();
+      scheduleAutoAdvanceIfEnabled();
     }
   }
 
-  function triggerAnimatedAction(action) {
+  // 双击 / ← / → 标「✓ 会了」：弹出治愈绿勾轻弹徽章后丝滑切下一张！
+  function triggerMarkKnownWithBurst() {
     if (!SESSION.active || SESSION.animating || !SESSION.queue.length) return;
-    clearAutoTimer();
+    const burst = document.getElementById('wfKnownBurst');
+    if (burst) {
+      burst.classList.remove('pop');
+      void burst.offsetWidth;
+      burst.classList.add('pop');
+    }
+    triggerTransition('ok', 140);
+  }
+
+  function triggerTransition(action, preDelayMs = 0) {
+    if (!SESSION.active || SESSION.animating || !SESSION.queue.length) return;
+    clearAutoNextTimer();
+    stopAllAudio();
     SESSION.animating = true;
 
-    const cardEl = document.getElementById('wfActiveCard');
-    if (!cardEl) {
-      SESSION.animating = false;
-      commitCardAction(action);
-      return;
-    }
-
-    const stamp = document.getElementById('wfDragStamp');
-    if (stamp) {
-      if (action === 'no') {
-        stamp.className = 'wf-drag-stamp is-no show';
-        stamp.textContent = '✗ 不会';
-      } else if (action === 'ok') {
-        stamp.className = 'wf-drag-stamp is-ok show';
-        stamp.textContent = '✓ 会';
-      } else if (action === 'cut') {
-        stamp.className = 'wf-drag-stamp is-cut show';
-        stamp.textContent = '⚡ 斩掉';
+    const runFly = () => {
+      const cardEl = document.getElementById('wfActiveCard');
+      const nextEl = document.getElementById('wfNextCard');
+      if (!cardEl) {
+        SESSION.animating = false;
+        commitCard(action);
+        return;
       }
-    }
 
-    cardEl.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.20s ease';
-    if (action === 'no') {
-      cardEl.style.transform = 'translate3d(-128%, 18px, 0) rotate(-18deg)';
-      cardEl.style.opacity = '0';
-    } else if (action === 'ok') {
-      cardEl.style.transform = 'translate3d(128%, 18px, 0) rotate(18deg)';
-      cardEl.style.opacity = '0';
-    } else if (action === 'cut') {
-      cardEl.style.transform = 'translate3d(0, -125%, 0) scale(0.92)';
-      cardEl.style.opacity = '0';
-    } else {
-      cardEl.style.transform = 'translate3d(-40px, 0, 0) scale(0.96)';
-      cardEl.style.opacity = '0';
-    }
+      const stamp = document.getElementById('wfDragStamp');
+      if (stamp) {
+        if (action === 'ok') {
+          stamp.className = 'wf-drag-stamp is-ok show';
+          stamp.textContent = '✓ 会了';
+        } else if (action === 'cut') {
+          stamp.className = 'wf-drag-stamp is-cut show';
+          stamp.textContent = '⚡ 已斩掉';
+        }
+      }
 
-    const nextEl = document.getElementById('wfNextCard');
-    if (nextEl) {
-      nextEl.style.transition = 'transform 0.22s ease, opacity 0.22s ease';
-      nextEl.style.transform = 'scale(1) translateY(0)';
-      nextEl.style.opacity = '1';
-    }
+      cardEl.style.transition = 'transform 0.21s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.19s ease';
+      if (action === 'ok') {
+        cardEl.style.transform = 'translate3d(0, -108%, 0) scale(0.96)';
+        cardEl.style.opacity = '0';
+      } else if (action === 'cut') {
+        cardEl.style.transform = 'translate3d(115%, -32%, 0) rotate(14deg)';
+        cardEl.style.opacity = '0';
+      } else {
+        // 自然刷下一张（抖音式丝滑向上翻走！）
+        cardEl.style.transform = 'translate3d(0, -112%, 0)';
+        cardEl.style.opacity = '0';
+      }
 
-    setTimeout(() => {
-      SESSION.animating = false;
-      commitCardAction(action);
-    }, 205);
+      if (nextEl) {
+        nextEl.style.transition = 'transform 0.21s ease, opacity 0.21s ease';
+        nextEl.style.transform = 'scale(1) translateY(0)';
+        nextEl.style.opacity = '1';
+      }
+
+      setTimeout(() => {
+        SESSION.animating = false;
+        commitCard(action);
+      }, 195);
+    };
+
+    if (preDelayMs > 0) setTimeout(runFly, preDelayMs);
+    else runFly();
   }
 
-  function commitCardAction(action) {
+  function commitCard(action) {
     const entry = SESSION.queue.shift();
     if (!entry) return;
     const w = entry.word;
@@ -770,112 +907,94 @@
     const todayNum = getDayNum();
 
     const prevCardSnap = wfState.cards[w.id] ? Object.assign({}, wfState.cards[w.id]) : null;
-    const prevCursorId = wfState.cursorId;
-    const prevRound = wfState.round;
+    const prevCursor = wfState.bookCursors[SESSION.bookId] || '';
+    const prevRound = wfState.bookRounds[SESSION.bookId] || 1;
     const hadUniq = SESSION.uniqIds.has(w.id);
-    const prevMiss = SESSION.sessionMissMap[w.id] || 0;
 
     if (!wfState.daily[todayStr]) {
-      wfState.daily[todayStr] = { total: 0, ok: 0, no: 0, cut: 0, seen: 0, dur: 0 };
+      wfState.daily[todayStr] = { total: 0, ok: 0, cut: 0, seen: 0, dur: 0 };
     }
     const dRec = wfState.daily[todayStr];
 
     const c = wfState.cards[w.id]
       ? Object.assign({}, wfState.cards[w.id])
-      : { lv: 0, ok: 0, no: 0, seen: 0, due: 0, cut: 0 };
+      : { lv: 0, ok: 0, s: 0, due: 0, cut: 0 };
 
-    let insertedIdx = -1;
     if (action === 'ok') {
       c.ok = Number(c.ok || 0) + 1;
       c.lv = Math.min(SRS_INTERVALS.length, Number(c.lv || 0) + 1);
       c.due = todayNum + SRS_INTERVALS[c.lv - 1];
       c.cut = 0;
       SESSION.ok++;
-      dRec.ok++;
-      SESSION.sessionMissMap[w.id] = 0;
-    } else if (action === 'no') {
-      c.no = Number(c.no || 0) + 1;
-      c.lv = 0;
-      c.due = todayNum + 1; // 明天继续纳入记忆曲线复习
-      c.cut = 0;
-      SESSION.no++;
-      dRec.no++;
-      const missCnt = prevMiss + 1;
-      SESSION.sessionMissMap[w.id] = missCnt;
-      // 隐形插队：不打断心流，首次不会插到 6 张后，连续不会插到 4 张后
-      refillQueueIfNeeded();
-      const offset = missCnt >= 2 ? 4 : 6;
-      insertedIdx = Math.min(offset, SESSION.queue.length);
-      SESSION.queue.splice(insertedIdx, 0, { word: w, tag: 'requeue', isStream: false });
+      dRec.ok = Number(dRec.ok || 0) + 1;
+      // 同步移除队列里可能存在的同词副本
+      SESSION.queue = SESSION.queue.filter(it => it.word.id !== w.id);
     } else if (action === 'cut') {
       c.cut = 1;
       c.lv = SRS_INTERVALS.length;
       c.due = 0;
       SESSION.cut++;
-      dRec.cut++;
-      // 同时从当前队列移除同一词的待复习副本
+      dRec.cut = Number(dRec.cut || 0) + 1;
       SESSION.queue = SESSION.queue.filter(it => it.word.id !== w.id);
     } else {
-      // 'seen': 自动播过未操作 -> 仅记过眼，不升熟练度，防止走神假过关
-      c.seen = Number(c.seen || 0) + 1;
+      // 'seen': 自然刷过（不会/还没把握的词就这么轻松刷过，保留 lv=0 继续高频复见）
+      c.s = Number(c.s || c.seen || 0) + 1;
+      delete c.seen;
+      if (entry.tag === 'due') {
+        // 到期复习词没标「会了」直接刷过 -> 熟练度温和回落到 0，明天继续见
+        c.lv = 0;
+        c.due = todayNum + 1;
+      }
       SESSION.seen++;
-      dRec.seen++;
+      dRec.seen = Number(dRec.seen || 0) + 1;
     }
 
     wfState.cards[w.id] = c;
     SESSION.total++;
-    dRec.total++;
+    dRec.total = Number(dRec.total || 0) + 1;
     wfState.totalAllTime = Number(wfState.totalAllTime || 0) + 1;
     SESSION.uniqIds.add(w.id);
 
-    // 精确更新断点 cursorId（指向队列中下一个线性底池词）
     refillQueueIfNeeded();
-    const nextStreamEntry = SESSION.queue.find(it => it.isStream);
-    if (!SESSION.onlyWrong && wfState.prefs.sort === 'freq' && nextStreamEntry) {
-      wfState.cursorId = nextStreamEntry.word.id;
+    const nextStream = SESSION.queue.find(it => it.isStream);
+    if (!SESSION.onlyReviewUnknown && wfState.prefs.sort === 'freq' && nextStream) {
+      wfState.bookCursors[SESSION.bookId] = nextStream.word.id;
     }
 
-    SESSION.undoStack.push({
+    SESSION.historyStack.push({
       entry,
       action,
       prevCardSnap,
-      prevCursorId,
+      prevCursor,
       prevRound,
       hadUniq,
-      prevMiss,
-      todayStr,
-      requeuedWordId: insertedIdx >= 0 ? w.id : ''
+      todayStr
     });
-    if (SESSION.undoStack.length > MAX_UNDO) SESSION.undoStack.shift();
+    if (SESSION.historyStack.length > MAX_HISTORY_BACK) SESSION.historyStack.shift();
 
     saveState();
 
     SESSION.revealed = false;
     SESSION.showExample = false;
-    renderCurrentStageCard(true);
+    renderCurrentCard(true);
   }
 
-  function undoLastAction() {
-    if (!SESSION.active || SESSION.animating || !SESSION.undoStack.length) {
-      showLockNotice('没有可撤回的上一张');
+  // 下滑 / ↑ / Z：丝滑回看上一张并回滚上一张状态（避免重复虚增计数，也可撤回误标会/误斩）
+  function goBackPreviousCard(isExplicitUndo) {
+    if (!SESSION.active || SESSION.animating || !SESSION.historyStack.length) {
+      showStageToast('已经是本次第一张词卡啦');
       return;
     }
-    clearAutoTimer();
-    const snap = SESSION.undoStack.pop();
+    clearAutoNextTimer();
+    stopAllAudio();
+    const snap = SESSION.historyStack.pop();
     const w = snap.entry.word;
-
-    // 撤回隐形插队的副本
-    if (snap.requeuedWordId) {
-      const idx = SESSION.queue.findIndex(it => it.tag === 'requeue' && it.word.id === snap.requeuedWordId);
-      if (idx >= 0) SESSION.queue.splice(idx, 1);
-    }
 
     if (snap.prevCardSnap) wfState.cards[w.id] = snap.prevCardSnap;
     else delete wfState.cards[w.id];
 
-    wfState.cursorId = snap.prevCursorId;
-    wfState.round = snap.prevRound;
-    SESSION.sessionMissMap[w.id] = snap.prevMiss;
+    wfState.bookCursors[SESSION.bookId] = snap.prevCursor;
+    wfState.bookRounds[SESSION.bookId] = snap.prevRound;
     if (!snap.hadUniq) SESSION.uniqIds.delete(w.id);
 
     SESSION.total = Math.max(0, SESSION.total - 1);
@@ -886,9 +1005,6 @@
     if (snap.action === 'ok') {
       SESSION.ok = Math.max(0, SESSION.ok - 1);
       if (dRec) dRec.ok = Math.max(0, Number(dRec.ok || 0) - 1);
-    } else if (snap.action === 'no') {
-      SESSION.no = Math.max(0, SESSION.no - 1);
-      if (dRec) dRec.no = Math.max(0, Number(dRec.no || 0) - 1);
     } else if (snap.action === 'cut') {
       SESSION.cut = Math.max(0, SESSION.cut - 1);
       if (dRec) dRec.cut = Math.max(0, Number(dRec.cut || 0) - 1);
@@ -901,16 +1017,19 @@
     SESSION.revealed = false;
     SESSION.showExample = false;
     saveState();
-    renderCurrentStageCard(true);
-    showLockNotice(`↺ 已撤回：${w.en}`);
+    renderCurrentCard(true, 'fromTop');
+    if (isExplicitUndo || snap.action === 'ok' || snap.action === 'cut') {
+      showStageToast(`↺ 已撤回上一张：${w.en}`);
+    }
   }
 
   // ==========================================================================
-  // 👆 Tinder 物理拖拽手势（支持触屏 + 鼠标拖拽，绝不触发页面滚动）
+  // 👆 抖音式上下滑动 + 双击标「✓ 会了」手势引擎
   // ==========================================================================
   function bindCardGestures(cardEl) {
     if (!cardEl) return;
     let dragging = false;
+    let startedOnBtn = null;
     let pointerId = null;
     let startX = 0;
     let startY = 0;
@@ -921,21 +1040,17 @@
     const stamp = document.getElementById('wfDragStamp');
     const nextEl = document.getElementById('wfNextCard');
 
-    const resetCardVisual = () => {
-      cardEl.style.transition = 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)';
-      cardEl.style.transform = 'translate3d(0,0,0) rotate(0deg)';
-      if (stamp) {
-        stamp.className = 'wf-drag-stamp';
-        stamp.style.opacity = '0';
-      }
+    const resetVisual = () => {
+      cardEl.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)';
+      cardEl.style.transform = 'translate3d(0,0,0)';
+      if (stamp) { stamp.className = 'wf-drag-stamp'; stamp.style.opacity = '0'; }
       if (nextEl) {
-        nextEl.style.transition = 'transform 0.24s ease, opacity 0.24s ease';
-        nextEl.style.transform = 'scale(0.95) translateY(12px)';
-        nextEl.style.opacity = '0.68';
+        nextEl.style.transition = 'transform 0.22s ease, opacity 0.22s ease';
+        nextEl.style.transform = 'scale(0.95) translateY(14px)';
+        nextEl.style.opacity = '0.62';
       }
     };
 
-    let startedOnBtn = null;
     cardEl.addEventListener('pointerdown', (e) => {
       if (SESSION.animating || SESSION.exitSummaryOpen || SESSION.settingsOpen) return;
       if (e.button && e.button !== 0) return;
@@ -967,80 +1082,106 @@
       if (!moved) return;
       e.preventDefault();
 
-      const rot = Math.max(-20, Math.min(20, dx * 0.055));
-      cardEl.style.transform = `translate3d(${dx}px, ${dy}px, 0) rotate(${rot}deg)`;
-
-      const absX = Math.abs(dx);
+      // 以竖向抖音滑为主（轻微跟手水平阻尼）
       const absY = Math.abs(dy);
-      const progress = Math.min(1, Math.max(absX / 110, absY / 100));
-
-      if (nextEl) {
-        const sc = 0.95 + 0.05 * progress;
-        const ty = 12 * (1 - progress);
-        nextEl.style.transform = `scale(${sc.toFixed(3)}) translateY(${ty.toFixed(1)}px)`;
-        nextEl.style.opacity = (0.68 + 0.32 * progress).toFixed(2);
-      }
-
-      if (stamp) {
-        if (absX >= absY && dx < -24) {
-          stamp.className = 'wf-drag-stamp is-no';
-          stamp.textContent = '✗ 不会';
-          stamp.style.opacity = Math.min(1, (absX - 20) / 70).toFixed(2);
-        } else if (absX >= absY && dx > 24) {
+      const absX = Math.abs(dx);
+      if (absY >= absX) {
+        cardEl.style.transform = `translate3d(${(dx * 0.14).toFixed(1)}px, ${dy}px, 0)`;
+        if (dy < 0 && nextEl) {
+          const p = Math.min(1, absY / 130);
+          nextEl.style.transform = `scale(${(0.95 + 0.05 * p).toFixed(3)}) translateY(${(14 * (1 - p)).toFixed(1)}px)`;
+          nextEl.style.opacity = (0.62 + 0.38 * p).toFixed(2);
+        }
+        if (stamp) {
+          if (dy < -36) {
+            stamp.className = 'wf-drag-stamp is-next-hint';
+            stamp.textContent = '↑ 下一张';
+            stamp.style.opacity = Math.min(1, (absY - 30) / 65).toFixed(2);
+          } else if (dy > 36) {
+            stamp.className = 'wf-drag-stamp is-prev-hint';
+            stamp.textContent = '↓ 上一张';
+            stamp.style.opacity = Math.min(1, (absY - 30) / 65).toFixed(2);
+          } else {
+            stamp.style.opacity = '0';
+          }
+        }
+      } else {
+        // 兼容习惯性左右轻滑：直接标「✓ 会了」（与电脑 ←/→ 一致！）
+        const rot = Math.max(-14, Math.min(14, dx * 0.04));
+        cardEl.style.transform = `translate3d(${dx}px, ${(dy * 0.25).toFixed(1)}px, 0) rotate(${rot}deg)`;
+        if (stamp && absX > 32) {
           stamp.className = 'wf-drag-stamp is-ok';
-          stamp.textContent = '✓ 会';
-          stamp.style.opacity = Math.min(1, (absX - 20) / 70).toFixed(2);
-        } else if (absY > absX && dy < -24) {
-          stamp.className = 'wf-drag-stamp is-cut';
-          stamp.textContent = '⚡ 斩掉';
-          stamp.style.opacity = Math.min(1, (absY - 20) / 70).toFixed(2);
-        } else if (absY > absX && dy > 28) {
-          stamp.className = 'wf-drag-stamp is-down';
-          stamp.textContent = '🔊 重读 / 例句';
-          stamp.style.opacity = Math.min(1, (absY - 24) / 70).toFixed(2);
-        } else {
-          stamp.style.opacity = '0';
+          stamp.textContent = '✓ 会了';
+          stamp.style.opacity = Math.min(1, (absX - 28) / 65).toFixed(2);
         }
       }
     });
 
-    const finishDrag = (e) => {
+    const onEnd = (e) => {
       if (!dragging || e.pointerId !== pointerId) return;
       dragging = false;
       try { cardEl.releasePointerCapture(pointerId); } catch (_) {}
 
       if (!moved) {
-        if (!startedOnBtn) handleCardPrimaryTap();
+        if (!startedOnBtn) handleCardTapOrDoubleTap();
         startedOnBtn = null;
         return;
       }
       startedOnBtn = null;
 
-      const absX = Math.abs(dx);
       const absY = Math.abs(dy);
-      const horizThreshold = Math.min(92, window.innerWidth * 0.22);
-      const vertThreshold = 78;
+      const absX = Math.abs(dx);
+      const vThresh = 64;
+      const hThresh = 95;
 
-      if (absX >= absY && dx < -horizThreshold) {
-        triggerAnimatedAction('no');
-      } else if (absX >= absY && dx > horizThreshold) {
-        triggerAnimatedAction('ok');
-      } else if (absY > absX && dy < -vertThreshold) {
-        triggerAnimatedAction('cut');
-      } else if (absY > absX && dy > vertThreshold) {
-        resetCardVisual();
-        handleDownInspect();
+      if (absY >= absX && dy < -vThresh) {
+        triggerTransition('seen');
+      } else if (absY >= absX && dy > vThresh) {
+        resetVisual();
+        goBackPreviousCard(false);
+      } else if (absX > absY && absX > hThresh) {
+        triggerMarkKnownWithBurst();
       } else {
-        resetCardVisual();
+        resetVisual();
       }
     };
 
-    cardEl.addEventListener('pointerup', finishDrag);
-    cardEl.addEventListener('pointercancel', finishDrag);
+    cardEl.addEventListener('pointerup', onEnd);
+    cardEl.addEventListener('pointercancel', onEnd);
+  }
+
+  function handleCardTapOrDoubleTap() {
+    if (SESSION.animating || SESSION.exitSummaryOpen || SESSION.settingsOpen) return;
+    const now = Date.now();
+    if (now - SESSION.lastTapAt < 290) {
+      // 双击卡片 ➔ 标记「✓ 会了」！
+      SESSION.lastTapAt = 0;
+      if (SESSION.singleTapTimer) { clearTimeout(SESSION.singleTapTimer); SESSION.singleTapTimer = null; }
+      triggerMarkKnownWithBurst();
+      return;
+    }
+    SESSION.lastTapAt = now;
+    if (SESSION.singleTapTimer) clearTimeout(SESSION.singleTapTimer);
+    SESSION.singleTapTimer = setTimeout(() => {
+      SESSION.singleTapTimer = null;
+      if (!SESSION.active || SESSION.animating) return;
+      if (!SESSION.revealed) {
+        // 提前亮出中文并朗读纯中文意思
+        revealMeaningNow();
+        const cur = SESSION.queue[0];
+        if (cur && wfState.prefs.readCn) {
+          stopAllAudio();
+          playChineseMeaningOnly(cur.word.cn, _audioToken, scheduleAutoAdvanceIfEnabled);
+        }
+      } else {
+        // 已亮中文时单击：重读一遍英文 → 纯中文
+        replayCurrentCardFull();
+      }
+    }, 260);
   }
 
   // ==========================================================================
-  // 🎨 渲染：沉浸式全屏刷词舞台 (#zxWordFlowStage)
+  // 🎨 样式 & 沉浸式全屏舞台渲染
   // ==========================================================================
   function ensureStyles() {
     if (document.getElementById('zxWordFlowCss')) return;
@@ -1054,68 +1195,54 @@
         position: fixed !important;
         left: 0; right: 0; width: 100% !important; height: 100% !important;
       }
-      /* 封面页样式 (#view-wordflow) */
       .wf-cover {
-        max-width: 1040px;
-        margin: 0 auto;
-        padding: 12px 14px 48px;
-        box-sizing: border-box;
+        max-width: 1080px; margin: 0 auto; padding: 12px 14px 48px; box-sizing: border-box;
       }
       .wf-hero-card {
         background: linear-gradient(135deg, #312e81 0%, #4f46e5 52%, #6366f1 100%);
-        color: #fff;
-        border-radius: 24px;
-        padding: 26px 26px 24px;
+        color: #fff; border-radius: 24px; padding: 24px 26px;
         box-shadow: 0 18px 40px rgba(79, 70, 229, 0.24);
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 18px;
-        margin-bottom: 18px;
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+        gap: 18px; margin-bottom: 16px;
       }
       .wf-hero-info { flex: 1 1 320px; min-width: 0; }
       .wf-hero-eyebrow {
         display: inline-flex; align-items: center; gap: 6px;
-        background: rgba(255,255,255,0.16); padding: 4px 11px; border-radius: 99px;
-        font-size: 12px; font-weight: 800; letter-spacing: 0.02em; margin-bottom: 10px;
+        background: rgba(255,255,255,0.18); padding: 4px 12px; border-radius: 99px;
+        font-size: 12px; font-weight: 800; margin-bottom: 9px;
       }
-      .wf-hero-title { margin: 0 0 6px; font-size: clamp(22px, 3vw, 29px); font-weight: 900; line-height: 1.25; }
-      .wf-hero-sub { margin: 0; font-size: 13.5px; color: rgba(255,255,255,0.88); line-height: 1.55; }
+      .wf-hero-title { margin: 0 0 6px; font-size: clamp(21px, 3vw, 28px); font-weight: 900; line-height: 1.25; }
+      .wf-hero-sub { margin: 0; font-size: 13.5px; color: rgba(255,255,255,0.9); line-height: 1.55; }
       .wf-hero-cta { display: flex; flex-direction: column; gap: 8px; align-items: stretch; flex: 0 1 250px; }
       .wf-start-btn {
         border: none; border-radius: 16px; padding: 15px 24px;
-        background: #ffffff; color: #3730a3; font-size: 16.5px; font-weight: 900;
+        background: #ffffff; color: #3730a3; font-size: 16px; font-weight: 900;
         cursor: pointer; box-shadow: 0 10px 26px rgba(15, 23, 42, 0.22);
-        transition: transform 0.14s ease, box-shadow 0.14s ease;
-        white-space: nowrap;
+        transition: transform 0.14s ease; white-space: nowrap;
       }
-      .wf-start-btn:hover { transform: translateY(-2px); box-shadow: 0 14px 30px rgba(15, 23, 42, 0.28); }
-      .wf-start-btn:active { transform: translateY(0); }
-      .wf-wrong-btn {
-        border: 1.5px solid rgba(255,255,255,0.42); border-radius: 12px; padding: 9px 14px;
-        background: rgba(255,255,255,0.12); color: #fff; font-size: 13px; font-weight: 800;
+      .wf-start-btn:hover { transform: translateY(-2px); }
+      .wf-start-btn:disabled { opacity: 0.65; cursor: wait; transform: none; }
+      .wf-sub-cta {
+        border: 1.5px solid rgba(255,255,255,0.42); border-radius: 12px; padding: 8px 14px;
+        background: rgba(255,255,255,0.12); color: #fff; font-size: 12.5px; font-weight: 800;
         cursor: pointer; white-space: nowrap;
       }
-      .wf-wrong-btn:hover { background: rgba(255,255,255,0.22); }
+      .wf-sub-cta:hover { background: rgba(255,255,255,0.22); }
 
       .wf-kpi-grid {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 12px;
-        margin-bottom: 18px;
+        display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px;
       }
       .wf-kpi-card {
         background: #fff; border: 1.5px solid #e2e8f0; border-radius: 18px;
-        padding: 14px 16px; box-shadow: 0 4px 14px rgba(15,23,42,0.04);
+        padding: 13px 15px; box-shadow: 0 4px 14px rgba(15,23,42,0.04);
       }
       .wf-kpi-label { font-size: 12px; font-weight: 800; color: #64748b; }
-      .wf-kpi-val { font-size: 26px; font-weight: 900; color: #0f172a; margin: 4px 0 2px; line-height: 1.15; }
+      .wf-kpi-val { font-size: 25px; font-weight: 900; color: #0f172a; margin: 3px 0 2px; line-height: 1.15; }
       .wf-kpi-meta { font-size: 11.5px; color: #64748b; font-weight: 600; }
 
       .wf-panel {
         background: #fff; border: 1.5px solid #e2e8f0; border-radius: 20px;
-        padding: 18px; margin-bottom: 16px; box-shadow: 0 4px 14px rgba(15,23,42,0.04);
+        padding: 17px 18px; margin-bottom: 15px; box-shadow: 0 4px 14px rgba(15,23,42,0.04);
       }
       .wf-panel-head {
         display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
@@ -1124,34 +1251,55 @@
       .wf-panel-title { margin: 0; font-size: 15.5px; font-weight: 900; color: #0f172a; }
       .wf-panel-sub { font-size: 12px; color: #64748b; font-weight: 700; }
 
-      .wf-tier-grid {
+      /* 9 本词书切换网格 */
+      .wf-book-grid {
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 10px;
       }
-      .wf-tier-card {
-        text-align: left !important; border-radius: 15px; padding: 13px 14px; cursor: pointer;
-        border: 2px solid #e2e8f0; background: #f8fafc; transition: all 0.14s ease;
-        display: flex; flex-direction: column; align-items: stretch !important; gap: 6px;
+      .wf-book-card {
+        text-align: left !important; align-items: stretch !important;
+        display: flex; flex-direction: column; gap: 4px;
+        border: 2px solid #e2e8f0; background: #f8fafc; border-radius: 14px;
+        padding: 11px 13px; cursor: pointer; transition: all 0.14s ease;
         width: 100%; box-sizing: border-box;
       }
-      .wf-tier-card.active {
-        background: var(--t-bg); border-color: var(--t-bar); box-shadow: 0 4px 12px rgba(15,23,42,0.06);
+      .wf-book-card:hover { border-color: var(--b-color, #6366f1); background: #fff; }
+      .wf-book-card.active {
+        border-color: var(--b-color, #4f46e5); background: #ffffff;
+        box-shadow: 0 6px 18px rgba(79, 70, 229, 0.14);
       }
+      .wf-book-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; width: 100%; }
+      .wf-book-badge { font-size: 11px; font-weight: 900; color: var(--b-color, #4f46e5); }
+      .wf-book-cnt {
+        font-size: 11px; font-weight: 800; color: #475569; background: #e2e8f0;
+        padding: 1px 7px; border-radius: 99px;
+      }
+      .wf-book-card.active .wf-book-cnt { background: var(--b-color, #4f46e5); color: #fff; }
+      .wf-book-name { font-size: 14px; font-weight: 900; color: #0f172a; }
+      .wf-book-desc { font-size: 11.5px; color: #64748b; line-height: 1.35; }
+
+      .wf-tier-grid {
+        display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
+      }
+      .wf-tier-card {
+        text-align: left !important; align-items: stretch !important;
+        border-radius: 15px; padding: 12px 13px; cursor: pointer;
+        border: 2px solid #e2e8f0; background: #f8fafc; transition: all 0.14s ease;
+        display: flex; flex-direction: column; gap: 6px; width: 100%; box-sizing: border-box;
+      }
+      .wf-tier-card.active { background: var(--t-bg); border-color: var(--t-bar); }
       .wf-tier-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; width: 100%; }
       .wf-tier-badge {
         font-size: 11px; font-weight: 900; padding: 2px 7px; border-radius: 99px;
         background: #e2e8f0; color: #475569;
       }
       .wf-tier-card.active .wf-tier-badge { background: var(--t-bar); color: #fff; }
-      .wf-tier-name { font-size: 13.5px; font-weight: 900; color: #0f172a; }
-      .wf-tier-desc { font-size: 11.5px; color: #475569; line-height: 1.35; }
-      .wf-tier-bar { height: 5px; background: rgba(15,23,42,0.08); border-radius: 99px; overflow: hidden; margin-top: 2px; }
+      .wf-tier-name { font-size: 13px; font-weight: 900; color: #0f172a; }
+      .wf-tier-bar { width: 100%; height: 5px; background: rgba(15,23,42,0.08); border-radius: 99px; overflow: hidden; }
       .wf-tier-bar > i { display: block; height: 100%; background: var(--t-bar); border-radius: 99px; }
 
-      .wf-pref-row {
-        display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
-      }
+      .wf-pref-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
       .wf-pref-group {
         display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px;
         background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 6px 10px;
@@ -1175,28 +1323,20 @@
       }
 
       .wf-log-table-wrap { width: 100%; overflow-x: auto; }
-      .wf-log-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 480px; }
+      .wf-log-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 520px; }
       .wf-log-table th {
         text-align: left; padding: 8px 10px; color: #64748b; font-size: 12px;
         font-weight: 800; border-bottom: 1.5px solid #e2e8f0; background: #f8fafc;
       }
       .wf-log-table td { padding: 9px 10px; border-bottom: 1px solid #f1f5f9; color: #1e293b; font-weight: 700; }
 
-      /* 真·沉浸式全屏舞台 (#zxWordFlowStage) */
+      /* 真·沉浸式全屏舞台 */
       .wf-stage {
-        position: fixed;
-        inset: 0;
-        width: 100vw;
-        height: 100dvh;
-        z-index: 20050;
+        position: fixed; inset: 0; width: 100vw; height: 100dvh; z-index: 20050;
         background: radial-gradient(circle at 50% 0%, #eef2ff 0%, #f1f5f9 48%, #e2e8f0 100%);
-        display: none;
-        flex-direction: column;
-        overflow: hidden;
-        touch-action: none;
-        overscroll-behavior: none;
-        user-select: none;
-        -webkit-user-select: none;
+        display: none; flex-direction: column; overflow: hidden;
+        touch-action: none; overscroll-behavior: none;
+        user-select: none; -webkit-user-select: none;
         padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
         box-sizing: border-box;
       }
@@ -1209,231 +1349,180 @@
       .wf-exit-btn {
         border: 1.5px solid #cbd5e1; background: rgba(255,255,255,0.92); color: #334155;
         font-size: 13px; font-weight: 800; padding: 7px 14px; border-radius: 99px;
-        cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
-        box-shadow: 0 2px 8px rgba(15,23,42,0.06); flex-shrink: 0;
+        cursor: pointer; display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;
       }
       .wf-exit-btn:hover { background: #fff; border-color: #94a3b8; color: #0f172a; }
 
       .wf-counter-bar {
-        display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px;
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 5px 10px;
         font-size: 12.5px; font-weight: 800; color: #475569; text-align: center;
       }
       .wf-counter-main {
-        background: rgba(255,255,255,0.82); border: 1px solid #cbd5e1;
-        padding: 4px 12px; border-radius: 99px; color: #1e293b;
+        background: rgba(255,255,255,0.86); border: 1px solid #cbd5e1;
+        padding: 4px 13px; border-radius: 99px; color: #1e293b;
       }
       .wf-counter-main b { color: #4338ca; font-weight: 900; }
-      .wf-counter-pills { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; }
       .wf-cp-ok { color: #15803d; }
-      .wf-cp-no { color: #dc2626; }
       .wf-cp-cut { color: #6d28d9; }
 
       .wf-top-tools { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
       .wf-tool-icon {
         border: 1.5px solid #cbd5e1; background: rgba(255,255,255,0.9); color: #334155;
-        height: 34px; padding: 0 10px; border-radius: 99px; font-size: 12.5px; font-weight: 800;
+        height: 34px; padding: 0 11px; border-radius: 99px; font-size: 12.5px; font-weight: 800;
         cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
       }
       .wf-tool-icon:hover { background: #fff; border-color: #6366f1; color: #4338ca; }
 
       .wf-stage-center {
-        flex: 1;
-        min-height: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 10px 22px;
-        position: relative;
+        flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center;
+        padding: 10px 22px; position: relative;
       }
       .wf-card-stack {
-        position: relative;
-        width: min(560px, 100%);
-        height: min(440px, 100%);
-        display: flex;
-        align-items: center;
-        justify-content: center;
+        position: relative; width: min(580px, 100%); height: min(460px, 100%);
+        display: flex; align-items: center; justify-content: center;
       }
       .wf-card {
-        position: absolute;
-        inset: 0;
-        background: #ffffff;
-        border-radius: 30px;
-        border: 1.5px solid #e2e8f0;
+        position: absolute; inset: 0; background: #ffffff;
+        border-radius: 30px; border: 1.5px solid #e2e8f0;
         box-shadow: 0 22px 54px rgba(15, 23, 42, 0.12), 0 4px 12px rgba(15, 23, 42, 0.05);
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-        padding: 22px 28px 20px;
-        box-sizing: border-box;
-        touch-action: none;
-        will-change: transform;
+        display: flex; flex-direction: column; justify-content: space-between;
+        padding: 22px 28px 18px; box-sizing: border-box;
+        touch-action: none; will-change: transform;
       }
       .wf-card.is-next {
-        transform: scale(0.95) translateY(12px);
-        opacity: 0.68;
-        pointer-events: none;
-        box-shadow: 0 12px 30px rgba(15, 23, 42, 0.08);
+        transform: scale(0.95) translateY(14px); opacity: 0.62; pointer-events: none;
+        box-shadow: 0 12px 28px rgba(15, 23, 42, 0.07);
       }
-      .wf-card.is-active {
-        cursor: grab;
-        z-index: 2;
-      }
+      .wf-card.is-active { cursor: grab; z-index: 2; }
       .wf-card.is-active:active { cursor: grabbing; }
+      .wf-card.enter-from-top { animation: wfEnterTop 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
+      @keyframes wfEnterTop { from { opacity: 0.35; transform: translate3d(0, -68px, 0); } to { opacity: 1; transform: translate3d(0,0,0); } }
 
-      .wf-card-head {
-        display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      }
+      .wf-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
       .wf-card-rank { font-size: 12px; font-weight: 800; color: #94a3b8; }
-      .wf-card-tags { display: flex; align-items: center; gap: 6px; }
+      .wf-card-tags { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
       .wf-tag-pill {
-        font-size: 11px; font-weight: 800; padding: 3px 9px; border-radius: 99px;
-        border: 1px solid transparent;
+        font-size: 11px; font-weight: 800; padding: 3px 9px; border-radius: 99px; border: 1px solid transparent;
       }
-      .wf-tag-requeue { background: #fef2f2; color: #dc2626; border-color: #fecaca; }
       .wf-tag-due { background: #ecfeff; color: #0e7490; border-color: #a5f3fc; }
+      .wf-tag-seen { background: #f1f5f9; color: #64748b; border-color: #e2e8f0; }
 
       .wf-card-core {
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        text-align: center;
-        padding: 8px 4px;
-        min-height: 0;
+        flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+        text-align: center; padding: 8px 4px; min-height: 0;
       }
       .wf-word-en {
         font-family: "SF Pro Display", "Helvetica Neue", Arial, -apple-system, sans-serif;
-        font-size: clamp(34px, 6.2vw, 58px);
-        font-weight: 900;
-        color: #0f172a;
-        letter-spacing: -0.02em;
-        line-height: 1.15;
-        word-break: break-word;
+        font-size: clamp(34px, 6.2vw, 58px); font-weight: 900; color: #0f172a;
+        letter-spacing: -0.02em; line-height: 1.15; word-break: break-word;
       }
       .wf-word-en.is-phrase { font-size: clamp(24px, 4.4vw, 38px); }
-      .wf-phon-row {
-        display: inline-flex; align-items: center; gap: 8px; margin-top: 12px;
-      }
+      .wf-phon-row { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; }
       .wf-phon-txt {
         font-family: "Lucida Sans Unicode", "Arial Unicode MS", -apple-system, sans-serif;
         font-size: 17px; color: #64748b; font-weight: 600;
       }
       .wf-spk-btn {
         border: 1.5px solid #e0e7ff; background: #eef2ff; color: #4338ca;
-        height: 32px; padding: 0 11px; border-radius: 99px; font-size: 12.5px; font-weight: 800;
+        height: 31px; padding: 0 11px; border-radius: 99px; font-size: 12px; font-weight: 800;
         cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
       }
-      .wf-spk-btn:hover { background: #e0e7ff; }
-      .wf-spk-btn.pulse { animation: wfSpkPulse 0.36s ease; }
+      .wf-spk-btn.pulse { animation: wfSpkPulse 0.34s ease; }
       @keyframes wfSpkPulse { 0%{transform:scale(1)} 45%{transform:scale(1.12)} 100%{transform:scale(1)} }
 
       .wf-meaning-zone {
-        margin-top: 22px;
-        min-height: 58px;
-        width: 100%;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
+        margin-top: 22px; min-height: 60px; width: 100%;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
       }
-      .wf-meaning-mask {
-        display: inline-flex; align-items: center; gap: 6px;
-        padding: 9px 18px; border-radius: 14px;
-        background: #f8fafc; border: 1.5px dashed #cbd5e1;
-        color: #64748b; font-size: 13.5px; font-weight: 800;
+      .wf-meaning-wait {
+        display: inline-flex; align-items: center; gap: 7px;
+        padding: 8px 16px; border-radius: 14px; background: #f8fafc;
+        color: #94a3b8; font-size: 13px; font-weight: 700;
       }
       .wf-meaning-cn {
-        display: none;
-        font-size: clamp(20px, 3.2vw, 27px);
-        font-weight: 800;
-        color: #1e293b;
-        line-height: 1.4;
-        padding: 6px 14px;
-        border-radius: 14px;
-        background: #f8fafc;
-        animation: wfFadeUp 0.16s ease;
+        display: none; font-size: clamp(20px, 3.2vw, 27px); font-weight: 800;
+        color: #1e293b; line-height: 1.42; padding: 8px 18px; border-radius: 16px;
+        background: #f8fafc; max-width: 96%;
+        animation: wfPopIn 0.16s cubic-bezier(0.22, 1, 0.36, 1);
       }
-      .wf-meaning-zone.is-revealed .wf-meaning-mask { display: none; }
+      .wf-meaning-zone.is-revealed .wf-meaning-wait { display: none; }
       .wf-meaning-zone.is-revealed .wf-meaning-cn { display: block; }
-      @keyframes wfFadeUp { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:translateY(0)} }
+      @keyframes wfPopIn { from{opacity:0;transform:translateY(6px) scale(0.98)} to{opacity:1;transform:translateY(0) scale(1)} }
 
       .wf-example-box {
-        display: none;
-        margin-top: 12px;
-        max-width: 96%;
-        background: #f8fafc;
-        border-left: 3px solid #6366f1;
-        border-radius: 10px;
-        padding: 9px 13px;
-        text-align: left;
-        font-size: 13px;
-        line-height: 1.45;
+        display: none; margin-top: 12px; max-width: 96%; background: #f8fafc;
+        border-left: 3px solid #6366f1; border-radius: 10px; padding: 9px 13px;
+        text-align: left; font-size: 12.8px; line-height: 1.45;
       }
-      .wf-example-box.is-open { display: block; animation: wfFadeUp 0.16s ease; }
+      .wf-example-box.is-open { display: block; animation: wfPopIn 0.15s ease; }
       .wf-ex-en { font-weight: 700; color: #0f172a; }
       .wf-ex-cn { color: #475569; font-size: 12px; margin-top: 2px; }
       .wf-ex-tip { color: #b45309; font-size: 11.5px; font-weight: 700; margin-top: 4px; }
 
-      .wf-card-foot {
-        display: flex; flex-direction: column; align-items: center; gap: 8px;
+      .wf-card-foot { display: flex; flex-direction: column; align-items: center; gap: 7px; }
+      .wf-tap-hint { font-size: 11.5px; font-weight: 700; color: #94a3b8; text-align: center; }
+      .wf-auto-bar { width: 100%; height: 4px; background: #f1f5f9; border-radius: 99px; overflow: hidden; }
+      .wf-auto-bar-fill { height: 100%; width: 0%; border-radius: 99px; background: linear-gradient(90deg, #4f46e5, #10b981); }
+
+      /* 抖音式双击「✓ 会了」弹跳大徽章 */
+      .wf-known-burst {
+        position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0.4);
+        pointer-events: none; z-index: 10; opacity: 0;
+        background: rgba(22, 163, 74, 0.94); color: #fff;
+        font-size: 26px; font-weight: 900; padding: 14px 28px; border-radius: 99px;
+        box-shadow: 0 16px 36px rgba(22, 163, 74, 0.38);
       }
-      .wf-tap-hint { font-size: 11.5px; font-weight: 700; color: #94a3b8; }
-      .wf-auto-bar {
-        width: 100%; height: 4px; background: #f1f5f9; border-radius: 99px; overflow: hidden;
+      .wf-known-burst.pop { animation: wfBurst 0.38s cubic-bezier(0.22, 1, 0.36, 1); }
+      @keyframes wfBurst {
+        0% { opacity: 0; transform: translate(-50%, -50%) scale(0.45); }
+        45% { opacity: 1; transform: translate(-50%, -50%) scale(1.08); }
+        100% { opacity: 0; transform: translate(-50%, -62%) scale(1.0); }
       }
-      .wf-auto-bar-fill { height: 100%; width: 0%; border-radius: 99px; }
-      .wf-auto-bar-fill.is-think { background: linear-gradient(90deg, #6366f1, #818cf8); }
-      .wf-auto-bar-fill.is-dwell { background: linear-gradient(90deg, #10b981, #34d399); }
 
       .wf-drag-stamp {
-        position: absolute; top: 26px; left: 50%; transform: translateX(-50%);
-        font-size: 20px; font-weight: 900; padding: 6px 18px; border-radius: 14px;
-        border: 3px solid currentColor; opacity: 0; pointer-events: none; z-index: 5;
-        background: rgba(255,255,255,0.95); letter-spacing: 0.04em;
+        position: absolute; left: 50%; transform: translateX(-50%);
+        font-size: 16px; font-weight: 900; padding: 5px 16px; border-radius: 99px;
+        border: 2px solid currentColor; opacity: 0; pointer-events: none; z-index: 5;
+        background: rgba(255,255,255,0.95);
       }
       .wf-drag-stamp.show { opacity: 1 !important; }
-      .wf-drag-stamp.is-no { color: #dc2626; left: 26px; transform: rotate(-10deg); }
-      .wf-drag-stamp.is-ok { color: #16a34a; left: auto; right: 26px; transform: rotate(10deg); }
-      .wf-drag-stamp.is-cut { color: #6d28d9; top: 24px; }
-      .wf-drag-stamp.is-down { color: #2563eb; top: auto; bottom: 24px; font-size: 14px; border-width: 2px; }
+      .wf-drag-stamp.is-ok { top: 24px; color: #16a34a; font-size: 19px; }
+      .wf-drag-stamp.is-cut { top: 24px; color: #6d28d9; font-size: 18px; }
+      .wf-drag-stamp.is-next-hint { bottom: 20px; color: #4338ca; }
+      .wf-drag-stamp.is-prev-hint { top: 20px; color: #475569; }
 
       .wf-stage-actions {
-        flex-shrink: 0;
-        padding: 8px 18px 20px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 12px;
+        flex-shrink: 0; padding: 8px 16px 20px;
+        display: flex; align-items: center; justify-content: center; gap: 10px;
       }
       .wf-act-btn {
-        border: none; border-radius: 20px; cursor: pointer;
+        border: none; border-radius: 18px; cursor: pointer;
         display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
-        font-weight: 900; transition: transform 0.12s ease, box-shadow 0.12s ease;
-        box-shadow: 0 8px 20px rgba(15, 23, 42, 0.09);
+        font-weight: 900; transition: transform 0.12s ease;
+        box-shadow: 0 8px 18px rgba(15, 23, 42, 0.08);
       }
       .wf-act-btn:active { transform: scale(0.94); }
       .wf-act-sm {
-        width: 56px; height: 56px; background: #fff; color: #475569; border: 1.5px solid #cbd5e1;
-        font-size: 18px;
+        width: 58px; height: 56px; background: #fff; color: #475569; border: 1.5px solid #cbd5e1;
+        font-size: 16px;
       }
       .wf-act-sm span { font-size: 10px; font-weight: 800; color: #64748b; margin-top: 1px; }
-      .wf-act-no {
-        min-width: 112px; height: 60px; padding: 0 20px;
-        background: linear-gradient(135deg, #fee2e2, #fecaca); color: #b91c1c;
-        border: 2px solid #fca5a5; font-size: 16px;
-      }
       .wf-act-ok {
-        min-width: 112px; height: 60px; padding: 0 20px;
+        min-width: 118px; height: 58px; padding: 0 18px;
         background: linear-gradient(135deg, #dcfce7, #bbf7d0); color: #15803d;
-        border: 2px solid #86efac; font-size: 16px;
+        border: 2px solid #86efac; font-size: 15.5px;
+      }
+      .wf-act-next {
+        min-width: 128px; height: 58px; padding: 0 22px;
+        background: linear-gradient(135deg, #4f46e5, #6366f1); color: #ffffff;
+        border: 2px solid #4338ca; font-size: 15.5px;
       }
       .wf-act-cut {
-        min-width: 80px; height: 60px; padding: 0 14px;
+        min-width: 72px; height: 56px; padding: 0 11px;
         background: linear-gradient(135deg, #f3e8ff, #e9d5ff); color: #6d28d9;
-        border: 2px solid #c4b5fd; font-size: 14.5px;
+        border: 2px solid #c4b5fd; font-size: 13.5px;
       }
-      .wf-act-key { font-size: 10px; font-weight: 800; opacity: 0.72; margin-top: 1px; }
+      .wf-act-key { font-size: 10px; font-weight: 800; opacity: 0.78; margin-top: 1px; }
 
       .wf-stage-toast {
         position: fixed; top: 62px; left: 50%; transform: translate(-50%, -8px);
@@ -1443,7 +1532,6 @@
       }
       .wf-stage-toast.show { opacity: 1; transform: translate(-50%, 0); }
 
-      /* 舞台内子浮层（设置 / 退出战报） */
       .wf-overlay-sheet {
         position: absolute; inset: 0; z-index: 20080;
         background: rgba(15, 23, 42, 0.52); backdrop-filter: blur(5px);
@@ -1452,24 +1540,18 @@
       .wf-overlay-card {
         width: min(440px, 100%); max-height: 86dvh; overflow-y: auto;
         background: #fff; border-radius: 26px; padding: 24px;
-        box-shadow: 0 24px 60px rgba(15, 23, 42, 0.3);
-        touch-action: pan-y;
+        box-shadow: 0 24px 60px rgba(15, 23, 42, 0.3); touch-action: pan-y;
       }
-      .wf-report-big {
-        text-align: center; padding: 14px 0 10px;
-      }
+      .wf-report-big { text-align: center; padding: 12px 0 8px; }
       .wf-report-num { font-size: 52px; font-weight: 900; color: #4338ca; line-height: 1; }
-      .wf-report-grid {
-        display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 16px 0;
-      }
+      .wf-report-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 16px 0; }
       .wf-report-cell {
-        background: #f8fafc; border-radius: 14px; padding: 10px 6px; text-align: center;
+        background: #f8fafc; border-radius: 14px; padding: 11px 6px; text-align: center;
         border: 1px solid #e2e8f0;
       }
-      .wf-report-cell b { display: block; font-size: 20px; font-weight: 900; }
-      .wf-report-cell span { font-size: 11px; color: #64748b; font-weight: 700; }
+      .wf-report-cell b { display: block; font-size: 22px; font-weight: 900; }
+      .wf-report-cell span { font-size: 11.5px; color: #64748b; font-weight: 700; }
 
-      /* 词本抽屉（顽固生词 / 已斩恢复） */
       .wf-book-backdrop {
         position: fixed; inset: 0; z-index: 10040;
         background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(4px);
@@ -1486,22 +1568,25 @@
         padding: 10px 12px; border-bottom: 1px solid #f1f5f9;
       }
 
-      @media (max-width: 900px) {
+      @media (max-width: 920px) {
         .wf-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .wf-book-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .wf-tier-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       }
       @media (max-width: 560px) {
         .wf-cover { padding: 8px 10px 36px; }
         .wf-hero-card { padding: 18px 16px; border-radius: 18px; }
         .wf-hero-cta { flex: 1 1 100%; }
-        .wf-tier-grid { grid-template-columns: 1fr; }
+        .wf-book-grid { grid-template-columns: 1fr; }
+        .wf-tier-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .wf-stage-top { padding: 10px 10px 4px; }
         .wf-stage-center { padding: 6px 14px; }
         .wf-card { padding: 16px 18px 14px; border-radius: 24px; }
-        .wf-stage-actions { gap: 8px; padding: 6px 10px 14px; }
-        .wf-act-no, .wf-act-ok { min-width: 88px; padding: 0 12px; height: 54px; font-size: 14.5px; }
-        .wf-act-cut { min-width: 66px; padding: 0 8px; height: 54px; font-size: 13px; }
-        .wf-act-sm { width: 46px; height: 54px; font-size: 16px; }
+        .wf-stage-actions { gap: 7px; padding: 6px 8px 14px; }
+        .wf-act-ok { min-width: 92px; padding: 0 10px; height: 52px; font-size: 14px; }
+        .wf-act-next { min-width: 98px; padding: 0 12px; height: 52px; font-size: 14px; }
+        .wf-act-cut { min-width: 58px; padding: 0 6px; height: 52px; font-size: 12.5px; }
+        .wf-act-sm { width: 44px; height: 52px; font-size: 15px; }
         .wf-act-key { display: none; }
       }
     `;
@@ -1514,10 +1599,22 @@
       stage = document.createElement('div');
       stage.id = 'zxWordFlowStage';
       stage.className = 'wf-stage';
-      // 阻止非滚区域的触屏默认滚动与橡皮筋回弹
       stage.addEventListener('touchmove', (e) => {
-        if (!e.target.closest('.wf-overlay-card')) {
-          e.preventDefault();
+        if (!e.target.closest('.wf-overlay-card')) e.preventDefault();
+      }, { passive: false });
+      // 电脑鼠标滚轮上下自然刷词（带 260ms 防抖防连跳）
+      stage.addEventListener('wheel', (e) => {
+        if (!SESSION.active || SESSION.exitSummaryOpen || SESSION.settingsOpen) return;
+        if (e.target.closest('.wf-overlay-card')) return;
+        e.preventDefault();
+        const now = Date.now();
+        if (now - SESSION.lastWheelAt < 260) return;
+        if (e.deltaY > 22) {
+          SESSION.lastWheelAt = now;
+          triggerTransition('seen');
+        } else if (e.deltaY < -22) {
+          SESSION.lastWheelAt = now;
+          goBackPreviousCard(false);
         }
       }, { passive: false });
       document.body.appendChild(stage);
@@ -1527,49 +1624,55 @@
 
   function renderCardInnerHtml(entry, isActive) {
     const w = entry.word;
-    const tm = TIER_META[w.t] || TIER_META[3];
+    const ts = TIER_STYLES[w.t] || TIER_STYLES[3];
+    const bInfo = getBookInfo(SESSION.bookId);
+    const tLabel = (bInfo.tierLabels && bInfo.tierLabels[w.t - 1]) || `${ts.code}`;
     const isPhrase = Boolean(w.p) || w.en.length > 16;
-    const statusBadge = entry.tag === 'requeue'
-      ? `<span class="wf-tag-pill wf-tag-requeue">🔁 刚错复刷</span>`
-      : (entry.tag === 'due' ? `<span class="wf-tag-pill wf-tag-due">⏰ 曲线复习</span>` : '');
+    const c = wfState.cards[w.id];
+    const seenCnt = c ? Number(c.s || c.seen || 0) : 0;
+
+    const statusBadge = entry.tag === 'due'
+      ? `<span class="wf-tag-pill wf-tag-due">⏰ 曲线复习</span>`
+      : (seenCnt > 0 ? `<span class="wf-tag-pill wf-tag-seen">已刷 ${seenCnt} 遍</span>` : '');
     const tierBadge = w.p
       ? `<span class="wf-tag-pill" style="background:#f1f5f9;color:#475569;border-color:#cbd5e1;">高频短语</span>`
-      : `<span class="wf-tag-pill" style="background:${tm.bg};color:${tm.fg};border-color:${tm.bd};">${tm.short}</span>`;
+      : `<span class="wf-tag-pill" style="background:${ts.bg};color:${ts.fg};border-color:${ts.bd};">${esc(ts.code)} · ${esc(tLabel.replace(/\s*\(.*?\)/g, ''))}</span>`;
 
-    const hasEx = Boolean(w.ex || w.tip);
-    const exHtml = hasEx
+    const hasDetail = Boolean(w.ex || w.def || w.tip);
+    const detailHtml = hasDetail
       ? `<div id="${isActive ? 'wfExampleBox' : ''}" class="wf-example-box ${isActive && SESSION.showExample ? 'is-open' : ''}">
            ${w.ex ? `<div class="wf-ex-en">${esc(w.ex)}</div>` : ''}
            ${w.excn ? `<div class="wf-ex-cn">${esc(w.excn)}</div>` : ''}
+           ${(!w.ex && w.def) ? `<div class="wf-ex-en" style="color:#334155;">📖 ${esc(w.def)}</div>` : ''}
            ${w.tip ? `<div class="wf-ex-tip">💡 ${esc(w.tip)}</div>` : ''}
          </div>`
       : `<div id="${isActive ? 'wfExampleBox' : ''}" class="wf-example-box ${isActive && SESSION.showExample ? 'is-open' : ''}">
-           <div class="wf-ex-cn">🔊 已重新朗读英文发音（本词暂无额外例句）</div>
+           <div class="wf-ex-cn">本词暂无额外例句，可单击卡片或按 R 重听英文+中文发音</div>
          </div>`;
 
     return `
-      ${isActive ? `<div id="wfDragStamp" class="wf-drag-stamp"></div>` : ''}
+      ${isActive ? `<div id="wfDragStamp" class="wf-drag-stamp"></div><div id="wfKnownBurst" class="wf-known-burst">✓ 会了</div>` : ''}
       <div class="wf-card-head">
-        <span class="wf-card-rank">#${w.r}${w.src ? ` · ${esc(w.src)}` : ''}</span>
+        <span class="wf-card-rank">${esc(bInfo.name)} · #${w.r}</span>
         <div class="wf-card-tags">${statusBadge}${tierBadge}</div>
       </div>
       <div class="wf-card-core">
         <div class="wf-word-en ${isPhrase ? 'is-phrase' : ''}">${esc(w.en)}</div>
         <div class="wf-phon-row">
           ${w.ph ? `<span class="wf-phon-txt">${esc(w.ph)}</span>` : ''}
-          ${isActive ? `<button type="button" id="wfSpeakerBtn" class="wf-spk-btn" onclick="event.stopPropagation();window.ZxWordFlow.replay();" title="重读英文 (R)">🔊 ${wfState.prefs.accent === 'us' ? '美' : '英'}</button>` : ''}
+          ${isActive ? `<button type="button" id="wfSpeakerBtn" class="wf-spk-btn" onclick="event.stopPropagation();window.ZxWordFlow.replay();" title="重读英文与中文 (R)">🔊 ${wfState.prefs.accent === 'us' ? '美' : '英'}${wfState.prefs.readCn ? '+中' : ''}</button>` : ''}
         </div>
         <div id="${isActive ? 'wfMeaningZone' : ''}" class="wf-meaning-zone ${isActive && SESSION.revealed ? 'is-revealed' : ''}">
-          <div class="wf-meaning-mask">轻点卡片 / 空格 显示中文</div>
+          <div class="wf-meaning-wait">🎧 读完英文即刻显示中文...</div>
           <div class="wf-meaning-cn">${esc(w.cn)}</div>
         </div>
-        ${isActive ? exHtml : ''}
+        ${isActive ? detailHtml : ''}
       </div>
       <div class="wf-card-foot">
-        ${isActive ? `<div id="wfTapHint" class="wf-tap-hint">${
+        ${isActive ? `<div class="wf-tap-hint">${
           wfState.prefs.mode === 'auto'
-            ? (SESSION.paused ? '已暂停 · 点卡继续自动流' : '自动流进行中 · 随时 ←/→/↑ 切卡')
-            : (SESSION.revealed ? '← 不会 · → 会 · ↑ 斩掉 · ↓ 看例句' : '心里想一下意思 · 点卡看中文 · 或直接左右滑')
+            ? (SESSION.paused ? '已暂停 · 点右上角继续自动刷词' : '自动连播中 · 双击或 ←/→ 标「会了」 · 上下随时切卡')
+            : '上滑 / ↓ / 滚轮 刷下一张 · 双击 / ← / → 标「会了」 · 下滑 / ↑ 回看'
         }</div>` : '<div class="wf-tap-hint">&nbsp;</div>'}
         ${isActive && wfState.prefs.mode === 'auto' ? `<div class="wf-auto-bar"><div id="wfAutoProgressFill" class="wf-auto-bar-fill"></div></div>` : ''}
       </div>
@@ -1579,21 +1682,13 @@
   function renderStageShell() {
     ensureStyles();
     const stage = ensureStageRoot();
-    const stats = getPoolStats();
     const isAuto = wfState.prefs.mode === 'auto';
     const fsSupported = Boolean(document.documentElement.requestFullscreen);
 
     stage.innerHTML = `
       <div class="wf-stage-top">
         <button type="button" class="wf-exit-btn" onclick="window.ZxWordFlow.requestExit()">← 退出</button>
-        <div class="wf-counter-bar" id="wfStageCounterBar">
-          <span class="wf-counter-main">本次 <b>${SESSION.total}</b> · 今日 <b>${stats.todayTotal}</b> · 覆盖 <b>${stats.activeCovered}</b>/${stats.activeTotal}</span>
-          <span class="wf-counter-pills">
-            <span class="wf-cp-ok">✓${SESSION.ok}</span>
-            <span class="wf-cp-no">✗${SESSION.no}</span>
-            <span class="wf-cp-cut">⚡${SESSION.cut}</span>
-          </span>
-        </div>
+        <div class="wf-counter-bar" id="wfStageCounterBar"></div>
         <div class="wf-top-tools">
           ${isAuto ? `<button type="button" id="wfPausePill" class="wf-tool-icon" onclick="window.ZxWordFlow.togglePause()">${SESSION.paused ? '▶ 继续' : '⏸ 暂停'}</button>` : ''}
           <button type="button" class="wf-tool-icon" onclick="window.ZxWordFlow.toggleSettings()">⚙️ ${isAuto ? '自动' : '手动'}</button>
@@ -1604,43 +1699,43 @@
       <div class="wf-stage-center" id="wfStageCenter"></div>
 
       <div class="wf-stage-actions">
-        <button type="button" class="wf-act-btn wf-act-sm" onclick="window.ZxWordFlow.undo()" title="撤回上一张 (Z)">↺<span>撤回</span></button>
-        <button type="button" class="wf-act-btn wf-act-no" onclick="window.ZxWordFlow.act('no')" title="不会 / 插队复刷 (←)">
-          ✗ 不会
-          <span class="wf-act-key">← 左滑</span>
+        <button type="button" class="wf-act-btn wf-act-sm" onclick="window.ZxWordFlow.prev()" title="回看/撤回上一张 (↑ 或 Z)">↑<span>上一张</span></button>
+        <button type="button" class="wf-act-btn wf-act-sm" onclick="window.ZxWordFlow.toggleEx()" title="展开例句/英文释义 (E)">💬<span>例句</span></button>
+        <button type="button" class="wf-act-btn wf-act-ok" onclick="window.ZxWordFlow.markKnown()" title="标记会了，按记忆曲线推后 (双击 或 ←/→)">
+          ✓ 会了
+          <span class="wf-act-key">双击 / ← →</span>
         </button>
-        <button type="button" class="wf-act-btn wf-act-cut" onclick="window.ZxWordFlow.act('cut')" title="太熟了·彻底斩掉 (↑)">
+        <button type="button" class="wf-act-btn wf-act-cut" onclick="window.ZxWordFlow.cut()" title="太熟了·永久斩掉 (X)">
           ⚡ 斩掉
-          <span class="wf-act-key">↑ 上滑</span>
+          <span class="wf-act-key">X 键</span>
         </button>
-        <button type="button" class="wf-act-btn wf-act-ok" onclick="window.ZxWordFlow.act('ok')" title="会 / 记忆曲线推后 (→)">
-          ✓ 会
-          <span class="wf-act-key">→ 右滑</span>
+        <button type="button" class="wf-act-btn wf-act-next" onclick="window.ZxWordFlow.next()" title="自然刷下一张 (上滑 / ↓ / 空格 / 滚轮)">
+          刷下一张 ↓
+          <span class="wf-act-key">上滑 / 空格</span>
         </button>
-        <button type="button" class="wf-act-btn wf-act-sm" onclick="window.ZxWordFlow.inspect()" title="重读英文并展开例句 (↓)">💬<span>例句</span></button>
       </div>
 
       <div id="wfStageOverlaySlot"></div>
       <div id="wfStageToast" class="wf-stage-toast"></div>
     `;
+    updateStageCounterBar();
     stage.classList.add('open');
   }
 
   function updateStageCounterBar() {
     const bar = document.getElementById('wfStageCounterBar');
     if (!bar) return;
-    const stats = getPoolStats();
+    const stats = getActiveBookStats(SESSION.bookId, SESSION.deck);
     bar.innerHTML = `
       <span class="wf-counter-main">本次 <b>${SESSION.total}</b> · 今日 <b>${stats.todayTotal}</b> · 覆盖 <b>${stats.activeCovered}</b>/${stats.activeTotal}</span>
-      <span class="wf-counter-pills">
-        <span class="wf-cp-ok">✓${SESSION.ok}</span>
-        <span class="wf-cp-no">✗${SESSION.no}</span>
-        <span class="wf-cp-cut">⚡${SESSION.cut}</span>
+      <span style="display:inline-flex;gap:8px;font-size:12px;">
+        <span class="wf-cp-ok">✓会 ${SESSION.ok}</span>
+        <span class="wf-cp-cut">⚡斩 ${SESSION.cut}</span>
       </span>
     `;
   }
 
-  function renderCurrentStageCard(autoPlaySound = true) {
+  function renderCurrentCard(autoPlay = true, enterAnim = '') {
     updateStageCounterBar();
     const center = document.getElementById('wfStageCenter');
     if (!center) return;
@@ -1650,14 +1745,13 @@
     const next = SESSION.queue[1];
 
     if (!cur) {
-      clearAutoTimer();
+      clearAutoNextTimer();
+      stopAllAudio();
       center.innerHTML = `
         <div style="background:#fff;border-radius:26px;padding:34px 28px;text-align:center;max-width:420px;box-shadow:0 16px 40px rgba(15,23,42,.12);">
           <div style="font-size:44px;margin-bottom:8px;">🎉</div>
-          <h3 style="margin:0 0 8px;font-size:20px;font-weight:900;color:#0f172a;">当前所选词池已全部斩完！</h3>
-          <p style="margin:0 0 18px;font-size:13.5px;color:#64748b;line-height:1.5;">
-            太厉害了！你可以退出查看本次战报，并在封面勾选更多梯队或从「已斩熟词本」恢复复习。
-          </p>
+          <h3 style="margin:0 0 8px;font-size:20px;font-weight:900;color:#0f172a;">当前所选词池已全部刷完！</h3>
+          <p style="margin:0 0 18px;font-size:13.5px;color:#64748b;line-height:1.5;">太棒了！可以退出查看战报，并切换更高阶词库（高考/四六级/雅思/托福/GRE）继续挑战。</p>
           <button type="button" class="wf-start-btn" style="background:#4f46e5;color:#fff;width:100%;" onclick="window.ZxWordFlow.requestExit()">查看战报并退出</button>
         </div>
       `;
@@ -1667,17 +1761,16 @@
     center.innerHTML = `
       <div class="wf-card-stack">
         ${next ? `<div id="wfNextCard" class="wf-card is-next">${renderCardInnerHtml(next, false)}</div>` : ''}
-        <div id="wfActiveCard" class="wf-card is-active">${renderCardInnerHtml(cur, true)}</div>
+        <div id="wfActiveCard" class="wf-card is-active ${enterAnim === 'fromTop' ? 'enter-from-top' : ''}">${renderCardInnerHtml(cur, true)}</div>
       </div>
     `;
 
     bindCardGestures(document.getElementById('wfActiveCard'));
 
-    if (autoPlaySound && wfState.prefs.autoAudio) {
-      speakEnglish(cur.word.en);
-    }
-    if (wfState.prefs.mode === 'auto' && !SESSION.paused) {
-      startAutoFlowForCurrentCard();
+    if (autoPlay && !SESSION.paused) {
+      runCardAudioSequence(cur.word, revealMeaningNow, scheduleAutoAdvanceIfEnabled);
+    } else if (SESSION.paused) {
+      revealMeaningNow();
     }
   }
 
@@ -1687,13 +1780,14 @@
 
     if (SESSION.exitSummaryOpen) {
       const durSec = Math.max(1, Math.round((Date.now() - SESSION.startedAt) / 1000));
-      const stats = getPoolStats();
+      const stats = getActiveBookStats(SESSION.bookId, SESSION.deck);
       slot.innerHTML = `
         <div class="wf-overlay-sheet">
           <div class="wf-overlay-card">
             <h3 style="margin:0;font-size:18px;font-weight:900;color:#0f172a;text-align:center;">
               ${SESSION.total > 0 ? '🎉 本次沉浸刷词战报' : '确认退出沉浸刷词？'}
             </h3>
+            <div style="text-align:center;font-size:12px;font-weight:800;color:#6366f1;margin-top:4px;">📚 ${esc(SESSION.bookName)}</div>
             <div class="wf-report-big">
               <div class="wf-report-num">${SESSION.total}</div>
               <div style="font-size:13px;font-weight:800;color:#64748b;margin-top:6px;">
@@ -1701,14 +1795,13 @@
               </div>
             </div>
             <div class="wf-report-grid">
-              <div class="wf-report-cell"><b style="color:#16a34a;">${SESSION.ok}</b><span>会 ✓</span></div>
-              <div class="wf-report-cell"><b style="color:#dc2626;">${SESSION.no}</b><span>不会 ✗</span></div>
-              <div class="wf-report-cell"><b style="color:#6d28d9;">${SESSION.cut}</b><span>斩掉 ⚡</span></div>
-              <div class="wf-report-cell"><b style="color:#475569;">${SESSION.seen}</b><span>过眼 👀</span></div>
+              <div class="wf-report-cell"><b style="color:#4338ca;">${SESSION.seen}</b><span>自然刷过 👀</span></div>
+              <div class="wf-report-cell"><b style="color:#16a34a;">${SESSION.ok}</b><span>标为会了 ✓</span></div>
+              <div class="wf-report-cell"><b style="color:#6d28d9;">${SESSION.cut}</b><span>彻底斩掉 ⚡</span></div>
             </div>
             <div style="background:#eef2ff;border-radius:14px;padding:10px 14px;font-size:12.5px;font-weight:800;color:#3730a3;text-align:center;margin-bottom:16px;">
               今日累计 <b>${stats.todayTotal}</b> 次 · 历史总刷 <b>${stats.allTime}</b> 次 · 连续 <b>${stats.streak}</b> 天
-              <div style="font-size:11.5px;color:#4f46e5;margin-top:3px;">断点已自动保存，下次进入将从当前位置继续</div>
+              <div style="font-size:11.5px;color:#4f46e5;margin-top:3px;">本词书断点已自动保存${window.AUTH_STATE && window.AUTH_STATE.user ? '，退出即刻同步至云端专属档案' : ''}</div>
             </div>
             <div style="display:flex;gap:10px;">
               <button type="button" class="wf-pill-btn" style="flex:1;padding:12px;font-size:14px;border-radius:14px;" onclick="window.ZxWordFlow.cancelExit()">继续刷词</button>
@@ -1733,31 +1826,34 @@
             </div>
             <div style="display:flex;flex-direction:column;gap:12px;font-size:13px;">
               <div>
-                <div style="font-weight:800;color:#475569;margin-bottom:6px;">切卡模式</div>
+                <div style="font-weight:800;color:#475569;margin-bottom:6px;">切卡方式</div>
                 <div style="display:flex;gap:8px;">
-                  <button type="button" class="wf-pill-btn ${p.mode === 'manual' ? 'active' : ''}" style="flex:1;padding:8px;" onclick="window.ZxWordFlow.setStagePref('mode','manual')">🖐️ 纯手动（推荐）</button>
-                  <button type="button" class="wf-pill-btn ${p.mode === 'auto' ? 'active' : ''}" style="flex:1;padding:8px;" onclick="window.ZxWordFlow.setStagePref('mode','auto')">🌊 自动连播流</button>
+                  <button type="button" class="wf-pill-btn ${p.mode === 'manual' ? 'active' : ''}" style="flex:1;padding:8px;" onclick="window.ZxWordFlow.setStagePref('mode','manual')">🖐️ 纯手动上下刷</button>
+                  <button type="button" class="wf-pill-btn ${p.mode === 'auto' ? 'active' : ''}" style="flex:1;padding:8px;" onclick="window.ZxWordFlow.setStagePref('mode','auto')">🌊 读完自动换卡</button>
                 </div>
               </div>
               <div>
-                <div style="font-weight:800;color:#475569;margin-bottom:6px;">英文发音（不读中文）</div>
-                <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                  <button type="button" class="wf-pill-btn ${p.autoAudio ? 'active' : ''}" onclick="window.ZxWordFlow.setStagePref('autoAudio',${!p.autoAudio})">${p.autoAudio ? '🔊 自动读英文：开' : '🔇 自动读英文：关'}</button>
+                <div style="font-weight:800;color:#475569;margin-bottom:6px;">朗读设置（读完英文后快速显示中文）</div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button type="button" class="wf-pill-btn ${p.autoAudio ? 'active' : ''}" onclick="window.ZxWordFlow.setStagePref('autoAudio',${!p.autoAudio})">${p.autoAudio ? '🔊 读英文：开' : '🔇 读英文：关'}</button>
+                  <button type="button" class="wf-pill-btn ${p.readCn ? 'active' : ''}" onclick="window.ZxWordFlow.setStagePref('readCn',${!p.readCn})">${p.readCn ? '🗣️ 读纯中文：开' : '🔇 读纯中文：关'}</button>
                   <button type="button" class="wf-pill-btn ${p.accent === 'uk' ? 'active' : ''}" onclick="window.ZxWordFlow.setStagePref('accent','uk')">🇬🇧 英音</button>
                   <button type="button" class="wf-pill-btn ${p.accent === 'us' ? 'active' : ''}" onclick="window.ZxWordFlow.setStagePref('accent','us')">🇺🇸 美音</button>
                 </div>
               </div>
-              ${p.mode === 'auto' ? `
+              ${p.readCn ? `
                 <div>
-                  <div style="font-weight:800;color:#475569;margin-bottom:6px;">出中文前留白（抢答时间）：<b>${p.revealSec}秒</b></div>
+                  <div style="font-weight:800;color:#475569;margin-bottom:6px;">中文语速：<b>${p.cnRate}x</b>（自动剔除词性字母）</div>
                   <div style="display:flex;gap:6px;">
-                    ${[1.0, 1.5, 2.0, 2.5].map(v => `<button type="button" class="wf-pill-btn ${Number(p.revealSec) === v ? 'active' : ''}" style="flex:1;" onclick="window.ZxWordFlow.setStagePref('revealSec',${v})">${v}s</button>`).join('')}
+                    ${[1.0, 1.15, 1.3, 1.45].map(v => `<button type="button" class="wf-pill-btn ${Number(p.cnRate) === v ? 'active' : ''}" style="flex:1;" onclick="window.ZxWordFlow.setStagePref('cnRate',${v})">${v}x</button>`).join('')}
                   </div>
                 </div>
+              ` : ''}
+              ${p.mode === 'auto' ? `
                 <div>
-                  <div style="font-weight:800;color:#475569;margin-bottom:6px;">亮中文后停留：<b>${p.dwellSec}秒</b></div>
+                  <div style="font-weight:800;color:#475569;margin-bottom:6px;">读完中文后停顿切卡：<b>${p.dwellSec}秒</b></div>
                   <div style="display:flex;gap:6px;">
-                    ${[0.8, 1.0, 1.5, 2.0].map(v => `<button type="button" class="wf-pill-btn ${Number(p.dwellSec) === v ? 'active' : ''}" style="flex:1;" onclick="window.ZxWordFlow.setStagePref('dwellSec',${v})">${v}s</button>`).join('')}
+                    ${[0.35, 0.55, 0.9, 1.4].map(v => `<button type="button" class="wf-pill-btn ${Number(p.dwellSec) === v ? 'active' : ''}" style="flex:1;" onclick="window.ZxWordFlow.setStagePref('dwellSec',${v})">${v}s</button>`).join('')}
                   </div>
                 </div>
               ` : ''}
@@ -1771,24 +1867,29 @@
     slot.innerHTML = '';
   }
 
-  function startSession(onlyWrongMode = false) {
+  async function startSession(onlyReviewUnknown = false) {
     wfState = loadState();
-    const deck = getDeck();
-    if (!deck.length) {
-      if (typeof showToast === 'function') showToast('⚠️ 刷词词库正在加载，请稍后重试');
-      return;
+    const bookId = wfState.prefs.bookId || 'zhongkao';
+    const info = getBookInfo(bookId);
+    let deck = getCachedDeck(bookId);
+    if (!deck) {
+      deck = await ensureBookLoaded(bookId, true);
+      if (!deck) return;
     }
-    const built = buildInitialQueue(onlyWrongMode);
+    const built = buildQueueForBook(bookId, deck, onlyReviewUnknown);
     if (!built.queue.length) {
       if (typeof showToast === 'function') {
-        showToast(onlyWrongMode ? '🎉 当前没有待攻克的顽固生词！' : '当前所选梯队暂无可刷词汇，请勾选更多梯队或恢复已斩熟词');
+        showToast(onlyReviewUnknown ? '当前词书还没有“刷过但未标会”的词' : '当前词池已全部斩完，可勾选其他梯队或切换词书');
       }
       return;
     }
 
-    unlockAudioContext();
+    unlockAudio();
     SESSION.active = true;
-    SESSION.onlyWrong = Boolean(onlyWrongMode);
+    SESSION.bookId = info.id;
+    SESSION.bookName = info.name;
+    SESSION.deck = deck;
+    SESSION.onlyReviewUnknown = Boolean(onlyReviewUnknown);
     SESSION.streamList = built.stream;
     SESSION.streamIdx = built.startIdx;
     SESSION.queue = built.queue;
@@ -1801,21 +1902,20 @@
     SESSION.startedAt = Date.now();
     SESSION.total = 0;
     SESSION.ok = 0;
-    SESSION.no = 0;
     SESSION.cut = 0;
     SESSION.seen = 0;
     SESSION.uniqIds = new Set();
-    SESSION.sessionMissMap = {};
-    SESSION.undoStack = [];
+    SESSION.historyStack = [];
+    SESSION.lastTapAt = 0;
 
     lockPageEnvironment();
     renderStageShell();
-    renderCurrentStageCard(true);
+    renderCurrentCard(true);
   }
 
   function requestExit() {
-    clearAutoTimer();
-    stopEnglishAudio();
+    clearAutoNextTimer();
+    stopAllAudio();
     SESSION.settingsOpen = false;
     SESSION.exitSummaryOpen = true;
     renderStageOverlays();
@@ -1825,20 +1925,18 @@
     SESSION.exitSummaryOpen = false;
     renderStageOverlays();
     if (wfState.prefs.mode === 'auto' && !SESSION.paused) {
-      startAutoFlowForCurrentCard();
+      scheduleAutoAdvanceIfEnabled();
     }
   }
 
   function confirmExit() {
-    clearAutoTimer();
-    stopEnglishAudio();
+    clearAutoNextTimer();
+    stopAllAudio();
 
     const durSec = Math.max(1, Math.round((Date.now() - SESSION.startedAt) / 1000));
     if (SESSION.total > 0) {
       const todayStr = getTodayStr();
-      if (!wfState.daily[todayStr]) {
-        wfState.daily[todayStr] = { total: 0, ok: 0, no: 0, cut: 0, seen: 0, dur: 0 };
-      }
+      if (!wfState.daily[todayStr]) wfState.daily[todayStr] = { total: 0, ok: 0, cut: 0, seen: 0, dur: 0 };
       wfState.daily[todayStr].dur = Number(wfState.daily[todayStr].dur || 0) + durSec;
       wfState.sessions.unshift({
         ts: SESSION.startedAt,
@@ -1846,13 +1944,14 @@
         total: SESSION.total,
         uniq: SESSION.uniqIds.size,
         ok: SESSION.ok,
-        no: SESSION.no,
         cut: SESSION.cut,
         seen: SESSION.seen,
-        mode: SESSION.onlyWrong ? 'wrong' : wfState.prefs.mode
+        mode: SESSION.onlyReviewUnknown ? 'review' : wfState.prefs.mode,
+        bookId: SESSION.bookId,
+        bookName: SESSION.bookName
       });
       saveState();
-      // 退出结算立即冲刷同步到当前登录会员的云端独立档案（不等待防抖）
+      // 退出结算立即冲刷到当前会员的云端独立档案
       if (window.AuthSync && window.AUTH_STATE && window.AUTH_STATE.user && typeof window.AuthSync.pushNow === 'function') {
         window.AuthSync.pushNow(false);
       }
@@ -1871,14 +1970,16 @@
   }
 
   // ==========================================================================
-  // 📚 词本查看弹窗（顽固生词 / 已斩熟词恢复 / 到期待复习）
+  // 📚 词本查看与恢复弹窗（刷过未会 / 已标会 / 已斩熟词）
   // ==========================================================================
-  let _bookTab = 'wrong';
+  let _bookTab = 'seen';
   let _bookQuery = '';
 
-  function openWordBook(tab = 'wrong') {
+  async function openWordBook(tab = 'seen') {
     _bookTab = tab;
     _bookQuery = '';
+    const bid = wfState.prefs.bookId || 'zhongkao';
+    if (!getCachedDeck(bid)) await ensureBookLoaded(bid, true);
     renderWordBook();
   }
 
@@ -1887,16 +1988,57 @@
     if (el) el.classList.remove('open');
   }
 
-  function restoreCutWord(id) {
+  function restoreWordToFlow(id) {
     const c = wfState.cards[id];
     if (c) {
       c.cut = 0;
       c.lv = 0;
-      c.due = getDayNum();
+      c.due = 0;
       saveState();
       renderWordBook();
       renderWordFlowView();
     }
+  }
+
+  function collectWordBookItems() {
+    const deck = getCachedDeck(wfState.prefs.bookId || 'zhongkao') || [];
+    const seenList = [];
+    const okList = [];
+    const cutList = [];
+    for (const w of deck) {
+      const c = wfState.cards[w.id];
+      if (!c) continue;
+      if (c.cut) cutList.push({ w, c });
+      else if (Number(c.lv || 0) >= 1) okList.push({ w, c });
+      else if (c.s || c.seen || c.no) seenList.push({ w, c });
+    }
+    seenList.sort((a, b) => Number(b.c.s || b.c.seen || 0) - Number(a.c.s || a.c.seen || 0));
+    return { seenList, okList, cutList };
+  }
+
+  function buildBookRowsHtml(items) {
+    const q = _bookQuery.trim().toLowerCase();
+    const filtered = items.filter(({ w }) => !q || w.en.toLowerCase().includes(q) || w.cn.includes(q));
+    if (!filtered.length) {
+      return `<div style="text-align:center;padding:48px 16px;color:#94a3b8;font-size:13.5px;font-weight:700;">当前列表为空</div>`;
+    }
+    return filtered.slice(0, 200).map(({ w, c }) => `
+      <div class="wf-book-item">
+        <div style="min-width:0;flex:1;">
+          <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;">
+            <strong style="font-size:15.5px;color:#0f172a;">${esc(w.en)}</strong>
+            ${w.ph ? `<span style="font-size:12px;color:#64748b;">${esc(w.ph)}</span>` : ''}
+            ${_bookTab === 'seen' ? `<span style="font-size:11px;font-weight:800;color:#4338ca;background:#eef2ff;padding:1px 6px;border-radius:99px;">已刷 ${Number(c.s || c.seen || 0)} 遍</span>` : ''}
+            ${_bookTab === 'ok' ? `<span style="font-size:11px;font-weight:800;color:#15803d;background:#dcfce7;padding:1px 6px;border-radius:99px;">Lv.${c.lv}</span>` : ''}
+          </div>
+          <div style="font-size:13px;color:#334155;margin-top:2px;">${esc(w.cn)}</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-shrink:0;">
+          <button type="button" class="wf-pill-btn" onclick="window.ZxWordFlow.speakWord('${esc(w.en)}','${esc(w.cn)}')">🔊</button>
+          ${_bookTab !== 'seen' ? `<button type="button" class="wf-pill-btn active" onclick="window.ZxWordFlow.restore('${esc(w.id)}')">放回重刷</button>` : ''}
+        </div>
+      </div>
+    `).join('');
   }
 
   function renderWordBook() {
@@ -1909,101 +2051,34 @@
       root.onclick = (e) => { if (e.target === root) closeWordBook(); };
       document.body.appendChild(root);
     }
-
-    const deck = getDeck();
-    const todayNum = getDayNum();
-    const q = _bookQuery.trim().toLowerCase();
-
-    const wrongList = [];
-    const cutList = [];
-    const dueList = [];
-    for (const w of deck) {
-      const c = wfState.cards[w.id];
-      if (!c) continue;
-      if (c.cut) cutList.push({ w, c });
-      else {
-        if (Number(c.no || 0) > 0 && Number(c.lv || 0) < 2) wrongList.push({ w, c });
-        if (Number(c.due || 0) > 0 && Number(c.due) <= todayNum) dueList.push({ w, c });
-      }
-    }
-    wrongList.sort((a, b) => (b.c.no || 0) - (a.c.no || 0));
-
-    const cur = (_bookTab === 'cut' ? cutList : (_bookTab === 'due' ? dueList : wrongList))
-      .filter(({ w }) => !q || w.en.toLowerCase().includes(q) || w.cn.includes(q));
-
-    const rowsHtml = cur.length
-      ? cur.slice(0, 200).map(({ w, c }) => `
-          <div class="wf-book-item">
-            <div style="min-width:0;flex:1;">
-              <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;">
-                <strong style="font-size:15.5px;color:#0f172a;">${esc(w.en)}</strong>
-                ${w.ph ? `<span style="font-size:12px;color:#64748b;">${esc(w.ph)}</span>` : ''}
-                ${_bookTab === 'wrong' ? `<span style="font-size:11px;font-weight:800;color:#dc2626;background:#fef2f2;padding:1px 6px;border-radius:99px;">不会 ${c.no} 次</span>` : ''}
-              </div>
-              <div style="font-size:13px;color:#334155;margin-top:2px;">${esc(w.cn)}</div>
-            </div>
-            <div style="display:flex;gap:6px;flex-shrink:0;">
-              <button type="button" class="wf-pill-btn" onclick="window.ZxWordFlow.speak('${esc(w.en)}')">🔊</button>
-              ${_bookTab === 'cut' ? `<button type="button" class="wf-pill-btn active" onclick="window.ZxWordFlow.restoreCut('${esc(w.id)}')">恢复刷词</button>` : ''}
-            </div>
-          </div>
-        `).join('')
-      : `<div style="text-align:center;padding:48px 16px;color:#94a3b8;font-size:13.5px;font-weight:700;">当前列表为空</div>`;
-
+    const { seenList, okList, cutList } = collectWordBookItems();
+    const cur = _bookTab === 'cut' ? cutList : (_bookTab === 'ok' ? okList : seenList);
     root.innerHTML = `
       <div class="wf-book-shell">
         <div style="padding:14px 18px;border-bottom:1.5px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="wf-pill-btn ${_bookTab === 'wrong' ? 'active' : ''}" onclick="window.ZxWordFlow.openBook('wrong')">😵 顽固生词 (${wrongList.length})</button>
-            <button type="button" class="wf-pill-btn ${_bookTab === 'due' ? 'active' : ''}" onclick="window.ZxWordFlow.openBook('due')">⏰ 到期待复习 (${dueList.length})</button>
+            <button type="button" class="wf-pill-btn ${_bookTab === 'seen' ? 'active' : ''}" onclick="window.ZxWordFlow.openBook('seen')">👀 刷过待熟 (${seenList.length})</button>
+            <button type="button" class="wf-pill-btn ${_bookTab === 'ok' ? 'active' : ''}" onclick="window.ZxWordFlow.openBook('ok')">✓ 已标会了 (${okList.length})</button>
             <button type="button" class="wf-pill-btn ${_bookTab === 'cut' ? 'active' : ''}" onclick="window.ZxWordFlow.openBook('cut')">⚡ 已斩熟词 (${cutList.length})</button>
           </div>
           <button type="button" class="wf-pill-btn" onclick="window.ZxWordFlow.closeBook()">✕ 关闭</button>
         </div>
         <div style="padding:10px 18px;border-bottom:1px solid #f1f5f9;">
-          <input id="wfBookSearchInput" type="text" value="${esc(_bookQuery)}" placeholder="搜索英文或中文..." oninput="window.ZxWordFlow.setBookQuery(this.value)"
+          <input type="text" value="${esc(_bookQuery)}" placeholder="搜索英文或中文..." oninput="window.ZxWordFlow.setBookQuery(this.value)"
             style="width:100%;box-sizing:border-box;padding:8px 12px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:13px;" />
         </div>
-        <div id="wfBookListBody" style="flex:1;overflow-y:auto;padding:4px 12px;">${rowsHtml}</div>
+        <div id="wfBookListBody" style="flex:1;overflow-y:auto;padding:4px 12px;">${buildBookRowsHtml(cur)}</div>
       </div>
     `;
     root.classList.add('open');
   }
 
-  function updateWordBookRowsOnly() {
+  function updateBookRowsOnly() {
     const body = document.getElementById('wfBookListBody');
     if (!body) { renderWordBook(); return; }
-    const deck = getDeck();
-    const todayNum = getDayNum();
-    const q = _bookQuery.trim().toLowerCase();
-    const list = [];
-    for (const w of deck) {
-      const c = wfState.cards[w.id];
-      if (!c) continue;
-      if (_bookTab === 'cut' && c.cut) list.push({ w, c });
-      else if (_bookTab === 'wrong' && !c.cut && Number(c.no || 0) > 0 && Number(c.lv || 0) < 2) list.push({ w, c });
-      else if (_bookTab === 'due' && !c.cut && Number(c.due || 0) > 0 && Number(c.due) <= todayNum) list.push({ w, c });
-    }
-    if (_bookTab === 'wrong') list.sort((a, b) => (b.c.no || 0) - (a.c.no || 0));
-    const filtered = list.filter(({ w }) => !q || w.en.toLowerCase().includes(q) || w.cn.includes(q));
-    body.innerHTML = filtered.length
-      ? filtered.slice(0, 200).map(({ w, c }) => `
-          <div class="wf-book-item">
-            <div style="min-width:0;flex:1;">
-              <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;">
-                <strong style="font-size:15.5px;color:#0f172a;">${esc(w.en)}</strong>
-                ${w.ph ? `<span style="font-size:12px;color:#64748b;">${esc(w.ph)}</span>` : ''}
-                ${_bookTab === 'wrong' ? `<span style="font-size:11px;font-weight:800;color:#dc2626;background:#fef2f2;padding:1px 6px;border-radius:99px;">不会 ${c.no} 次</span>` : ''}
-              </div>
-              <div style="font-size:13px;color:#334155;margin-top:2px;">${esc(w.cn)}</div>
-            </div>
-            <div style="display:flex;gap:6px;flex-shrink:0;">
-              <button type="button" class="wf-pill-btn" onclick="window.ZxWordFlow.speak('${esc(w.en)}')">🔊</button>
-              ${_bookTab === 'cut' ? `<button type="button" class="wf-pill-btn active" onclick="window.ZxWordFlow.restoreCut('${esc(w.id)}')">恢复刷词</button>` : ''}
-            </div>
-          </div>
-        `).join('')
-      : `<div style="text-align:center;padding:48px 16px;color:#94a3b8;font-size:13.5px;font-weight:700;">未找到匹配词条</div>`;
+    const { seenList, okList, cutList } = collectWordBookItems();
+    const cur = _bookTab === 'cut' ? cutList : (_bookTab === 'ok' ? okList : seenList);
+    body.innerHTML = buildBookRowsHtml(cur);
   }
 
   // ==========================================================================
@@ -2015,30 +2090,56 @@
     const sec = document.getElementById('view-wordflow');
     if (!sec) return;
 
-    const stats = getPoolStats();
+    const catalog = getCatalog();
     const p = wfState.prefs;
-    const deckMap = getDeckMap();
-    const cursorWord = wfState.cursorId ? deckMap.get(wfState.cursorId) : null;
-    const hasBreakpoint = Boolean(cursorWord && stats.allTime > 0);
-    const meta = window.WORDFLOW_META || {};
+    const bookInfo = getBookInfo(p.bookId);
+    const deck = getCachedDeck(bookInfo.id);
+    const isLoading = _loadingBookId === bookInfo.id;
 
+    // 若用户上次选了外置词书且尚未加载，静默触发一次加载
+    if (!deck && !isLoading && !_loadingBookErr && !bookInfo.builtin) {
+      ensureBookLoaded(bookInfo.id, true);
+    }
+
+    const stats = getActiveBookStats(bookInfo.id, deck);
+    const cursorId = wfState.bookCursors[bookInfo.id] || '';
+    const cursorWord = (cursorId && Array.isArray(deck)) ? deck.find(w => w.id === cursorId) : null;
+    const bookRound = wfState.bookRounds[bookInfo.id] || 1;
+    const totalCatalogWords = catalog.reduce((s, b) => s + Number(b.count || 0), 0);
+
+    const booksHtml = catalog.map(b => {
+      const isAct = b.id === bookInfo.id;
+      const hasCur = Boolean(wfState.bookCursors[b.id]);
+      return `
+        <button type="button" class="wf-book-card ${isAct ? 'active' : ''}" style="--b-color:${b.color || '#4f46e5'};"
+          onclick="window.ZxWordFlow.selectBook('${esc(b.id)}')">
+          <div class="wf-book-top">
+            <span class="wf-book-badge">${esc(b.badge)}</span>
+            <span class="wf-book-cnt">${b.count} 词</span>
+          </div>
+          <div class="wf-book-name">${esc(b.name)}${hasCur ? ' <span style="font-size:10.5px;color:#16a34a;font-weight:800;">· 有断点</span>' : ''}</div>
+          <div class="wf-book-desc">${esc(b.desc)}</div>
+        </button>
+      `;
+    }).join('');
+
+    const tierLabels = bookInfo.tierLabels || ['极高频', '高频主力', '常考核心', '进阶拔高'];
     const tiersHtml = [1, 2, 3, 4].map(t => {
-      const m = TIER_META[t];
-      const ts = stats.tierStats[t];
+      const ts = TIER_STYLES[t];
+      const st = stats.tierStats[t];
       const isOn = p.tiers.includes(t);
-      const pct = ts.total > 0 ? Math.round((ts.known / ts.total) * 100) : 0;
+      const pct = st.total > 0 ? Math.round((st.known / st.total) * 100) : 0;
       return `
         <button type="button" class="wf-tier-card ${isOn ? 'active' : ''}"
-          style="--t-bg:${m.bg};--t-bar:${m.bar};"
+          style="--t-bg:${ts.bg};--t-bar:${ts.bar};"
           onclick="window.ZxWordFlow.toggleTier(${t})">
           <div class="wf-tier-top">
-            <span class="wf-tier-badge">${m.code}</span>
-            <span style="font-size:11.5px;font-weight:800;color:${isOn ? m.fg : '#94a3b8'};">${isOn ? '✓ 已选' : '未选'}</span>
+            <span class="wf-tier-badge">${ts.code}</span>
+            <span style="font-size:11px;font-weight:800;color:${isOn ? ts.fg : '#94a3b8'};">${isOn ? '✓ 已选' : '未选'}</span>
           </div>
-          <div class="wf-tier-name">${m.name}</div>
-          <div class="wf-tier-desc">${m.desc}</div>
+          <div class="wf-tier-name">${esc(tierLabels[t - 1])}</div>
           <div style="font-size:11.5px;font-weight:800;color:#334155;margin-top:auto;">
-            ${ts.total} 词 · 已会 ${ts.known} (${pct}%)
+            ${st.total} 词${deck ? ` · 已会 ${st.known} (${pct}%)` : ''}
           </div>
           <div class="wf-tier-bar"><i style="width:${pct}%;"></i></div>
         </button>
@@ -2047,61 +2148,59 @@
 
     const recentSessions = wfState.sessions.slice(0, 20);
     const logsHtml = recentSessions.length
-      ? `
-        <div class="wf-log-table-wrap">
+      ? `<div class="wf-log-table-wrap">
           <table class="wf-log-table">
             <thead>
-              <tr>
-                <th>时间</th>
-                <th>模式</th>
-                <th>本次刷卡</th>
-                <th>独立词</th>
-                <th>会 ✓ / 不会 ✗ / 斩 ⚡</th>
-                <th>用时</th>
-              </tr>
+              <tr><th>时间</th><th>词书</th><th>本次刷卡</th><th>独立词</th><th>刷过 / 会 / 斩</th><th>用时</th></tr>
             </thead>
             <tbody>
               ${recentSessions.map(s => `
                 <tr>
                   <td>${formatDateTime(s.ts)}</td>
-                  <td>${s.mode === 'wrong' ? '😵 错词专杀' : (s.mode === 'auto' ? '🌊 自动流' : '🖐️ 纯手动')}</td>
+                  <td>${esc(s.bookName || '中考考纲')}</td>
                   <td style="color:#4338ca;font-weight:900;">${s.total} 次</td>
                   <td>${s.uniq || s.total} 词</td>
                   <td>
+                    <span style="color:#475569;">👀${(s.seen || 0) + (s.no || 0)}</span> /
                     <span style="color:#15803d;">✓${s.ok || 0}</span> /
-                    <span style="color:#dc2626;">✗${s.no || 0}</span> /
                     <span style="color:#6d28d9;">⚡${s.cut || 0}</span>
-                    ${s.seen ? `<span style="color:#64748b;font-size:11.5px;"> (👀${s.seen})</span>` : ''}
                   </td>
                   <td>${formatDuration(s.dur)}</td>
                 </tr>
               `).join('')}
             </tbody>
           </table>
-        </div>
-      `
-      : `<div style="text-align:center;padding:24px 12px;color:#94a3b8;font-size:13px;font-weight:700;">还没有刷词记录，点击上方「开始沉浸刷词」开启第一轮吧！每次退出都会自动记录次数与用时。</div>`;
+        </div>`
+      : `<div style="text-align:center;padding:22px 12px;color:#94a3b8;font-size:13px;font-weight:700;">还没有刷词记录，点上方「开始沉浸刷词」，像翻读物一样轻松刷起来吧！</div>`;
+
+    const authHint = (window.AUTH_STATE && window.AUTH_STATE.user)
+      ? `☁️ 专属云端档案：${esc(window.AUTH_STATE.user.nickname)}（@${esc(window.AUTH_STATE.user.username)} · 独立存储）`
+      : `<a href="javascript:void(0)" onclick="if(typeof openAuthModal==='function')openAuthModal('login')" style="color:#4f46e5;text-decoration:underline;font-weight:800;">⚠️ 访客模式仅存本机 · 登录/注册后独立云端保存</a>`;
 
     sec.innerHTML = `
       <div class="wf-cover">
-        <div class="wf-hero-card">
+        <div class="wf-hero-card" style="background:linear-gradient(135deg, #1e1b4b 0%, ${bookInfo.color || '#4f46e5'} 65%, #6366f1 100%);">
           <div class="wf-hero-info">
-            <div class="wf-hero-eyebrow">⚡ 中考考频打通 · 艾宾浩斯记忆曲线 · 全屏沉浸防误触</div>
-            <h2 class="wf-hero-title">极速闪卡刷词 · 像翻读物一样高频混熟</h2>
+            <div class="wf-hero-eyebrow">${esc(bookInfo.badge)} · 上下滑刷词 · 读完英文速出中文并朗读</div>
+            <h2 class="wf-hero-title">${esc(bookInfo.name)}</h2>
             <p class="wf-hero-sub">
-              收录 <b>${meta.wordsOnly || stats.deckTotal}</b> 个核心单词（中考考纲 T1~T3 + 高中较高频 T4）与 <b>${meta.phrases || 0}</b> 条高频短语。<br/>
-              ${hasBreakpoint
-                ? `📍 上次断点：<b>#${cursorWord.r} ${esc(cursorWord.en)}</b>（第 ${wfState.round} 轮 · 当前词池已覆盖 ${stats.activeCovered}/${stats.activeTotal}${stats.dueCount > 0 ? ` · ⏰ <b>${stats.dueCount}</b> 词到期待复习` : ''}）`
-                : `📍 已选词池共 <b>${stats.activeTotal}</b> 词 · 按每天 200 词计算约 <b>${Math.max(1, Math.ceil(stats.activeTotal / 200))}</b> 天读完一轮！`}
+              不用纠结“会不会”，<b>不会的顺手往上滑继续刷</b>，<b>会的双击或按 ←/→</b> 即可按记忆曲线推后！<br/>
+              ${_loadingBookErr
+                ? `<span style="color:#fde68a;">⚠️ ${esc(_loadingBookErr)}</span>`
+                : (isLoading
+                  ? `⏳ 正在加载「${esc(bookInfo.name)}」完整词库（${bookInfo.sizeKB || ''} KB）...`
+                  : (cursorWord
+                    ? `📍 上次断点：<b>#${cursorWord.r} ${esc(cursorWord.en)}</b>（第 ${bookRound} 轮 · 已覆盖 ${stats.activeCovered}/${stats.activeTotal}${stats.bookDue > 0 ? ` · ⏰ <b>${stats.bookDue}</b> 词到期复习` : ''}）`
+                    : `📍 当前已选 <b>${stats.activeTotal}</b> 词 · 按每天 250 词刷读约 <b>${Math.max(1, Math.ceil(stats.activeTotal / 250))}</b> 天过完一轮！`))}
             </p>
           </div>
           <div class="wf-hero-cta">
-            <button type="button" class="wf-start-btn" onclick="window.ZxWordFlow.start(false)">
-              ${hasBreakpoint ? '▶ 继续沉浸刷词' : '▶ 开始沉浸刷词'}
+            <button type="button" class="wf-start-btn" ${isLoading ? 'disabled' : ''} onclick="window.ZxWordFlow.start(false)">
+              ${isLoading ? '⏳ 加载词库中...' : (cursorWord ? '▶ 继续沉浸刷词' : '▶ 开始沉浸刷词')}
             </button>
-            ${stats.wrongCount > 0 ? `
-              <button type="button" class="wf-wrong-btn" onclick="window.ZxWordFlow.start(true)">
-                😵 专刷顽固生词 (${stats.wrongCount} 词)
+            ${stats.bookSeenNotKnown > 0 ? `
+              <button type="button" class="wf-sub-cta" onclick="window.ZxWordFlow.start(true)">
+                🔁 只重刷待熟词 (${stats.bookSeenNotKnown} 词)
               </button>
             ` : ''}
           </div>
@@ -2111,7 +2210,7 @@
           <div class="wf-kpi-card">
             <div class="wf-kpi-label">今日已刷次数</div>
             <div class="wf-kpi-val" style="color:#4338ca;">${stats.todayTotal}</div>
-            <div class="wf-kpi-meta">✓${stats.todayOk} · ✗${stats.todayNo} · ⚡${stats.todayCut}${stats.todayDur ? ` · ${formatDuration(stats.todayDur)}` : ''}</div>
+            <div class="wf-kpi-meta">👀${stats.todaySeen} · ✓${stats.todayOk} · ⚡${stats.todayCut}${stats.todayDur ? ` · ${formatDuration(stats.todayDur)}` : ''}</div>
           </div>
           <div class="wf-kpi-card">
             <div class="wf-kpi-label">历史累计总刷</div>
@@ -2119,83 +2218,85 @@
             <div class="wf-kpi-meta">共 ${wfState.sessions.length} 次沉浸记录</div>
           </div>
           <div class="wf-kpi-card">
-            <div class="wf-kpi-label">已认识 / 已斩掉</div>
-            <div class="wf-kpi-val" style="color:#15803d;">${stats.mastered}</div>
-            <div class="wf-kpi-meta">其中彻底斩掉 ${stats.cutCount} 词</div>
+            <div class="wf-kpi-label">全库累计已会/已斩</div>
+            <div class="wf-kpi-val" style="color:#15803d;">${stats.globalKnown}</div>
+            <div class="wf-kpi-meta">跨 9 本词书自动共享（斩 ${stats.globalCut}）</div>
           </div>
           <div class="wf-kpi-card">
             <div class="wf-kpi-label">连续刷词打卡</div>
             <div class="wf-kpi-val" style="color:#ea580c;">${stats.streak}<span style="font-size:14px;font-weight:800;"> 天</span></div>
-            <div class="wf-kpi-meta">${stats.dueCount > 0 ? `今日到期复习 ${stats.dueCount} 词` : '今日复习已清零'}</div>
+            <div class="wf-kpi-meta">${stats.bookDue > 0 ? `本词书到期 ${stats.bookDue} 词` : '本词书复习已清零'}</div>
           </div>
         </div>
 
         <div class="wf-panel">
           <div class="wf-panel-head">
-            <h3 class="wf-panel-title">🔥 考频梯队选择（跨年级打通 · 去重按考频排序）</h3>
-            <span class="wf-panel-sub">当前已选 ${stats.activeTotal} 条</span>
+            <h3 class="wf-panel-title">📚 切换权威词库（中考 → 高考 → 四六级 → 考研 → 雅思 → 托福 → GRE）</h3>
+            <span class="wf-panel-sub">共 ${catalog.length} 本 · ${totalCatalogWords.toLocaleString()} 词 · 掌握度跨书互通</span>
+          </div>
+          <div class="wf-book-grid">${booksHtml}</div>
+        </div>
+
+        <div class="wf-panel">
+          <div class="wf-panel-head">
+            <h3 class="wf-panel-title">🔥 「${esc(bookInfo.name)}」考频分档筛选</h3>
+            <span class="wf-panel-sub">已选 ${stats.activeTotal} 条</span>
           </div>
           <div class="wf-tier-grid">${tiersHtml}</div>
           <div style="margin-top:12px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">
-            <button type="button" class="wf-pill-btn ${p.includePhrases ? 'active' : ''}" onclick="window.ZxWordFlow.togglePhrases()">
-              ${p.includePhrases ? '✅ 已加入高频短语' : '➕ 可选加入高频短语'}（${stats.phraseTotal} 条）
-            </button>
+            ${bookInfo.id === 'zhongkao' ? `
+              <button type="button" class="wf-pill-btn ${p.includePhrases ? 'active' : ''}" onclick="window.ZxWordFlow.togglePhrases()">
+                ${p.includePhrases ? '✅ 已加入高频短语' : '➕ 可选加入高频短语'}（${stats.phraseTotal} 条）
+              </button>
+            ` : `<span style="font-size:12px;color:#64748b;font-weight:700;">✨ 词频按 BNC/COCA 真实语料排序，越常考越靠前</span>`}
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="wf-pill-btn" onclick="window.ZxWordFlow.openBook('wrong')">😵 顽固生词本 (${stats.wrongCount})</button>
-              <button type="button" class="wf-pill-btn" onclick="window.ZxWordFlow.openBook('due')">⏰ 到期复习 (${stats.dueCount})</button>
-              <button type="button" class="wf-pill-btn" onclick="window.ZxWordFlow.openBook('cut')">⚡ 已斩熟词 (${stats.cutCount})</button>
+              <button type="button" class="wf-pill-btn" onclick="window.ZxWordFlow.openBook('seen')">👀 刷过待熟 (${stats.bookSeenNotKnown})</button>
+              <button type="button" class="wf-pill-btn" onclick="window.ZxWordFlow.openBook('ok')">✓ 已标会了 (${Math.max(0, stats.bookKnown - stats.bookCut)})</button>
+              <button type="button" class="wf-pill-btn" onclick="window.ZxWordFlow.openBook('cut')">⚡ 已斩熟词 (${stats.bookCut})</button>
             </div>
           </div>
         </div>
 
         <div class="wf-panel">
           <div class="wf-panel-head">
-            <h3 class="wf-panel-title">🎛️ 刷词方式与发音偏好</h3>
-            <span class="wf-panel-sub">${
-              (window.AUTH_STATE && window.AUTH_STATE.user)
-                ? `☁️ 专属云端档案：${esc(window.AUTH_STATE.user.nickname)}（@${esc(window.AUTH_STATE.user.username)} · 独立存储）`
-                : `<a href="javascript:void(0)" onclick="if(typeof openAuthModal==='function')openAuthModal('login')" style="color:#4f46e5;text-decoration:underline;font-weight:800;">⚠️ 访客模式仅存本机 · 登录/注册后独立云端保存</a>`
-            }</span>
+            <h3 class="wf-panel-title">🎛️ 刷词方式与英中连读偏好</h3>
+            <span class="wf-panel-sub">${authHint}</span>
           </div>
           <div class="wf-pref-row">
             <div class="wf-pref-group">
               <span class="wf-pref-label">模式</span>
-              <button type="button" class="wf-pill-btn ${p.mode === 'manual' ? 'active' : ''}" onclick="window.ZxWordFlow.setPref('mode','manual')">🖐️ 纯手动（默认）</button>
-              <button type="button" class="wf-pill-btn ${p.mode === 'auto' ? 'active' : ''}" onclick="window.ZxWordFlow.setPref('mode','auto')">🌊 自动连播流</button>
+              <button type="button" class="wf-pill-btn ${p.mode === 'manual' ? 'active' : ''}" onclick="window.ZxWordFlow.setPref('mode','manual')">🖐️ 纯手动上下刷（默认）</button>
+              <button type="button" class="wf-pill-btn ${p.mode === 'auto' ? 'active' : ''}" onclick="window.ZxWordFlow.setPref('mode','auto')">🌊 读完自动换卡</button>
             </div>
             <div class="wf-pref-group">
-              <span class="wf-pref-label">英文发音</span>
-              <button type="button" class="wf-pill-btn ${p.autoAudio ? 'active' : ''}" onclick="window.ZxWordFlow.setPref('autoAudio',${!p.autoAudio})">${p.autoAudio ? '🔊 自动读' : '🔇 静音'}</button>
+              <span class="wf-pref-label">朗读</span>
+              <button type="button" class="wf-pill-btn ${p.autoAudio ? 'active' : ''}" onclick="window.ZxWordFlow.setPref('autoAudio',${!p.autoAudio})">${p.autoAudio ? '🔊 读英文' : '🔇 英文静音'}</button>
+              <button type="button" class="wf-pill-btn ${p.readCn ? 'active' : ''}" onclick="window.ZxWordFlow.setPref('readCn',${!p.readCn})">${p.readCn ? '🗣️ 读纯中文' : '🔇 不读中文'}</button>
               <button type="button" class="wf-pill-btn ${p.accent === 'uk' ? 'active' : ''}" onclick="window.ZxWordFlow.setPref('accent','uk')">英音</button>
               <button type="button" class="wf-pill-btn ${p.accent === 'us' ? 'active' : ''}" onclick="window.ZxWordFlow.setPref('accent','us')">美音</button>
             </div>
             <div class="wf-pref-group">
               <span class="wf-pref-label">排序</span>
               <button type="button" class="wf-pill-btn ${p.sort === 'freq' ? 'active' : ''}" onclick="window.ZxWordFlow.setPref('sort','freq')">🔥 考频+记忆曲线</button>
-              <button type="button" class="wf-pill-btn ${p.sort === 'wrong' ? 'active' : ''}" onclick="window.ZxWordFlow.setPref('sort','wrong')">😵 错频优先</button>
+              <button type="button" class="wf-pill-btn ${p.sort === 'unseen' ? 'active' : ''}" onclick="window.ZxWordFlow.setPref('sort','unseen')">🆕 少见优先</button>
               <button type="button" class="wf-pill-btn ${p.sort === 'random' ? 'active' : ''}" onclick="window.ZxWordFlow.setPref('sort','random')">🔀 随机</button>
             </div>
-            ${p.mode === 'auto' ? `
-              <div class="wf-pref-group">
-                <span class="wf-pref-label">留白</span>
-                ${[1.0, 1.5, 2.0, 2.5].map(v => `<button type="button" class="wf-pill-btn ${Number(p.revealSec) === v ? 'active' : ''}" onclick="window.ZxWordFlow.setPref('revealSec',${v})">${v}s</button>`).join('')}
-              </div>
-            ` : ''}
           </div>
           <div class="wf-key-guide">
-            <span><kbd class="wf-kbd">←</kbd> / 左滑：不会（自动插队到 6 张后复刷）</span>
-            <span><kbd class="wf-kbd">→</kbd> / 右滑：会（1→2→4→7→15→30天复习）</span>
-            <span><kbd class="wf-kbd">↑</kbd> / 上滑：太熟·彻底斩掉</span>
-            <span><kbd class="wf-kbd">↓</kbd> / 下滑：重读 + 展开例句</span>
-            <span><kbd class="wf-kbd">空格</kbd> / 点卡：显示中文</span>
-            <span><kbd class="wf-kbd">Z</kbd>：撤回上一张</span>
+            <span><kbd class="wf-kbd">上滑</kbd> / <kbd class="wf-kbd">↓</kbd> / <kbd class="wf-kbd">空格</kbd> / 滚轮：自然刷下一张</span>
+            <span><kbd class="wf-kbd">下滑</kbd> / <kbd class="wf-kbd">↑</kbd>：回看上一张</span>
+            <span><kbd class="wf-kbd">双击卡片</kbd> / <kbd class="wf-kbd">←</kbd> / <kbd class="wf-kbd">→</kbd>：标为「✓ 会了」（1→2→4→7→15→30天复习）</span>
+            <span><kbd class="wf-kbd">X</kbd>：彻底斩掉</span>
+            <span><kbd class="wf-kbd">E</kbd>：例句/英解</span>
+            <span><kbd class="wf-kbd">R</kbd>：重读</span>
+            <span><kbd class="wf-kbd">Z</kbd>：撤回</span>
           </div>
         </div>
 
         <div class="wf-panel">
           <div class="wf-panel-head">
             <h3 class="wf-panel-title">📋 每次刷词计数流水</h3>
-            <span class="wf-panel-sub">展示最近 ${recentSessions.length} 次（最多存档 ${MAX_SESSIONS_KEEP} 次）</span>
+            <span class="wf-panel-sub">最近 ${recentSessions.length} 次 · 最多存档 ${MAX_SESSIONS_KEEP} 次</span>
           </div>
           ${logsHtml}
         </div>
@@ -2213,27 +2314,34 @@
   window.renderWordFlowView = renderWordFlowView;
   window.ZxWordFlow = {
     start: startSession,
+    selectBook: (bookId) => {
+      _loadingBookErr = '';
+      wfState.prefs.bookId = bookId;
+      saveState();
+      if (!getCachedDeck(bookId)) ensureBookLoaded(bookId, true);
+      else renderWordFlowView();
+    },
     requestExit,
     cancelExit,
     confirmExit,
-    act: triggerAnimatedAction,
-    undo: undoLastAction,
-    replay: replayCurrentAudio,
-    inspect: handleDownInspect,
+    next: () => triggerTransition('seen'),
+    prev: () => goBackPreviousCard(false),
+    markKnown: triggerMarkKnownWithBurst,
+    cut: () => triggerTransition('cut'),
+    undo: () => goBackPreviousCard(true),
+    replay: replayCurrentCardFull,
+    toggleEx: toggleExampleBox,
     togglePause: toggleAutoPause,
     toggleSettings: () => {
       SESSION.settingsOpen = !SESSION.settingsOpen;
-      if (SESSION.settingsOpen) clearAutoTimer();
-      else if (wfState.prefs.mode === 'auto' && !SESSION.paused) startAutoFlowForCurrentCard();
+      if (SESSION.settingsOpen) { clearAutoNextTimer(); stopAllAudio(); }
+      else if (wfState.prefs.mode === 'auto' && !SESSION.paused) scheduleAutoAdvanceIfEnabled();
       renderStageOverlays();
     },
     toggleFullscreen: () => {
       try {
-        if (!document.fullscreenElement) {
-          document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {});
-        } else {
-          document.exitFullscreen && document.exitFullscreen().catch(() => {});
-        }
+        if (!document.fullscreenElement) document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {});
+        else document.exitFullscreen && document.exitFullscreen().catch(() => {});
       } catch (_) {}
     },
     toggleTier: (t) => {
@@ -2275,13 +2383,21 @@
         `;
       }
       renderStageOverlays();
-      renderCurrentStageCard(k === 'accent');
+      renderCurrentCard(k === 'accent' || k === 'readCn' || k === 'cnRate');
     },
     openBook: openWordBook,
     closeBook: closeWordBook,
-    setBookQuery: (val) => { _bookQuery = String(val || ''); updateWordBookRowsOnly(); },
-    restoreCut: restoreCutWord,
-    speak: (word) => speakEnglish(word),
-    _debug: { SESSION, getState: () => wfState }
+    setBookQuery: (val) => { _bookQuery = String(val || ''); updateBookRowsOnly(); },
+    restore: restoreWordToFlow,
+    speakWord: (en, cn) => {
+      stopAllAudio();
+      const tok = _audioToken;
+      playEnglishOnce(en, wfState.prefs.accent || 'uk', tok, () => {
+        if (cn && wfState.prefs.readCn) {
+          setTimeout(() => playChineseMeaningOnly(cn, tok), 140);
+        }
+      });
+    },
+    _debug: { SESSION, getState: () => wfState, extractCleanChineseForTts, getCatalog }
   };
 })();

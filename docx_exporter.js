@@ -120,38 +120,281 @@
       .replace(/'/g, '&apos;');
   }
 
-  // 把含 LaTeX/Markdown 的文本转为干净易读的 Word 文本（支持上标、常用数学符号）
+  // 平衡花括号参数提取辅助（支持嵌套，如 \frac{\sqrt{3}}{2}、\frac{W_{有}}{W_{总}}）
+  function readBraceGroup(str, startIdx) {
+    let i = startIdx;
+    while (i < str.length && str[i] === ' ') i++;
+    if (str[i] !== '{') return null;
+    let depth = 0;
+    for (let j = i; j < str.length; j++) {
+      if (str[j] === '\\' && j + 1 < str.length) { j++; continue; }
+      if (str[j] === '{') depth++;
+      else if (str[j] === '}') {
+        depth--;
+        if (depth === 0) return { content: str.slice(i + 1, j), end: j + 1 };
+      }
+    }
+    return null;
+  }
+
+  function replaceLatexCmd1(str, cmd, fn) {
+    const token = '\\' + cmd;
+    let out = '';
+    let i = 0;
+    while (i < str.length) {
+      const pos = str.indexOf(token, i);
+      if (pos === -1) { out += str.slice(i); break; }
+      const after = pos + token.length;
+      if (after < str.length && /[a-zA-Z]/.test(str[after])) {
+        out += str.slice(i, after);
+        i = after;
+        continue;
+      }
+      const g = readBraceGroup(str, after);
+      if (!g) {
+        out += str.slice(i, after);
+        i = after;
+        continue;
+      }
+      out += str.slice(i, pos) + fn(g.content);
+      i = g.end;
+    }
+    return out;
+  }
+
+  function replaceLatexCmd2(str, cmd, fn) {
+    const token = '\\' + cmd;
+    let out = '';
+    let i = 0;
+    while (i < str.length) {
+      const pos = str.indexOf(token, i);
+      if (pos === -1) { out += str.slice(i); break; }
+      const after = pos + token.length;
+      if (after < str.length && /[a-zA-Z]/.test(str[after])) {
+        out += str.slice(i, after);
+        i = after;
+        continue;
+      }
+      const g1 = readBraceGroup(str, after);
+      const g2 = g1 ? readBraceGroup(str, g1.end) : null;
+      if (!g1 || !g2) {
+        out += str.slice(i, after);
+        i = after;
+        continue;
+      }
+      const prevChar = pos > 0 ? str[pos - 1] : '';
+      const nextChar = g2.end < str.length ? str[g2.end] : '';
+      out += str.slice(i, pos) + fn(g1.content, g2.content, prevChar, nextChar);
+      i = g2.end;
+    }
+    return out;
+  }
+
+  // 把含 LaTeX/Markdown 的文本转为干净易读的 Word 文本（支持嵌套分式、根号、上下标、理化公式与常用符号）
   function cleanMathForWord(str) {
     let s = String(str == null ? '' : str);
+    // 1. 剥离 $$...$$ 与 $...$ 公式定界符（保留转义 \$）
     s = s.replace(/\$\$([\s\S]*?)\$\$/g, '$1');
-    s = s.replace(/\$([^$]+?)\$/g, '$1');
-    s = s.replace(/\\text\{([^}]*)\}/g, '$1');
-    s = s.replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, '($1)/($2)');
-    s = s.replace(/\\times/g, '×')
-      .replace(/\\div/g, '÷')
-      .replace(/\\pm/g, '±')
-      .replace(/\\pi/g, 'π')
-      .replace(/\\le/g, '≤')
-      .replace(/\\ge/g, '≥')
-      .replace(/\\neq/g, '≠')
-      .replace(/\\approx/g, '≈')
-      .replace(/\\cdot/g, '·')
-      .replace(/\\circ/g, '°')
-      .replace(/\\angle/g, '∠')
-      .replace(/\\triangle/g, '△')
-      .replace(/\\sqrt\{([^}]*)\}/g, '√($1)')
-      .replace(/\\left|\\right/g, '');
+    s = s.replace(/(?<!\\)\$([^$\n]+?)(?<!\\)\$/g, '$1');
 
-    // 常见简单上标转 Unicode（如 ^2 -> ², ^3 -> ³, ^n -> ⁿ）
-    const supMap = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹', 'n': 'ⁿ', '+': '⁺', '-': '⁻' };
-    s = s.replace(/\^\{([0-9n+\-]+)\}/g, (_, g) => g.split('').map(c => supMap[c] || c).join(''));
+    // 2. 先处理 \begin{cases}...\end{cases} 方程组/分段函数
+    s = s.replace(/\\begin\{cases\}([\s\S]*?)\\end\{cases\}/g, (_, body) => {
+      const lines = body
+        .split(/\\\\/)
+        .map(x => x.replace(/&/g, ' ').trim())
+        .filter(Boolean);
+      return '{ ' + lines.join('；') + ' }';
+    });
+
+    // 3. 处理 \left / \right（必须在 \le / \ge 之前，防止把 \left 误替换成 ≤ft！）
+    s = s.replace(/\\(?:left|right)(?![a-zA-Z])\.?/g, '');
+
+    // 4. 处理度数 ^\circ / ^{\circ} / \circ（先吞掉 ^，避免输出 126^°）
+    s = s.replace(/\^\s*\{\s*\\circ\s*\}/g, '°')
+      .replace(/\^\s*\\circ(?![a-zA-Z])/g, '°')
+      .replace(/\\degree(?![a-zA-Z])/g, '°')
+      .replace(/\\circ(?![a-zA-Z])/g, '°')
+      .replace(/\^°/g, '°');
+
+    // 5. 处理带花括号的结构命令（循环几轮以兼容多层嵌套）
+    const supMap = {
+      '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
+      'n': 'ⁿ', 'i': 'ⁱ', '+': '⁺', '-': '⁻', '=': '⁼', '(': '⁽', ')': '⁾'
+    };
+    const subMap = {
+      '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉',
+      '+': '₊', '-': '₋', '=': '₌', '(': '₍', ')': '₎',
+      'a': 'ₐ', 'e': 'ₑ', 'o': 'ₒ', 'x': 'ₓ', 'n': 'ₙ', 'i': 'ᵢ', 'j': 'ⱼ'
+    };
+    const toSup = t => t.split('').map(c => supMap[c] || c).join('');
+    const toSub = t => t.split('').map(c => subMap[c] || c).join('');
+    const isSimpleToken = t => /^[a-zA-Z0-9πΔαβγθλωρηΩ√∛]+(?:[⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ₀₁₂₃₄₅₆₇₈₉°])*$/.test(t.trim());
+
+    for (let pass = 0; pass < 4; pass++) {
+      const before = s;
+      // 文本/字体壳命令
+      for (const cmd of ['text', 'textrm', 'mathrm', 'mathbf', 'boldsymbol', 'textbf', 'textit', 'mathit', 'mathsf', 'operatorname', 'boxed']) {
+        s = replaceLatexCmd1(s, cmd, inner => inner);
+      }
+      // 化学反应条件箭头与等号（支持可选下方条件 \xrightarrow[叶绿体]{光能}）
+      s = s.replace(/\\xrightarrow\[([^\]]*)\]/g, (_, sub) => `\\__XARROW_SUB__${sub.trim()}\\__XARROW_END__`);
+      s = s.replace(/\\__XARROW_SUB__([\s\S]*?)\\__XARROW_END__\{([^{}]*)\}/g, (_, sub, top) => {
+        const parts = [top.trim(), sub.trim()].filter(Boolean);
+        return parts.length ? `—(${parts.join('/')})→` : '→';
+      });
+      s = s.replace(/\\xlongequal\[([^\]]*)\]/g, (_, sub) => `\\__XEQ_SUB__${sub.trim()}\\__XEQ_END__`);
+      s = s.replace(/\\__XEQ_SUB__([\s\S]*?)\\__XEQ_END__\{([^{}]*)\}/g, (_, sub, top) => {
+        const parts = [top.trim(), sub.trim()].filter(Boolean);
+        return parts.length ? `=(${parts.join('/')})=` : '==';
+      });
+      s = replaceLatexCmd1(s, 'xrightarrow', cond => cond.trim() ? `—(${cond.trim()})→` : '→');
+      s = replaceLatexCmd1(s, 'xlongequal', cond => cond.trim() ? `=(${cond.trim()})=`: '==');
+      // 化合价 / 上标标注 / 弧符号
+      s = replaceLatexCmd2(s, 'stackrel', (top, base) => `${base}(${top.trim()}价)`.replace(/价\)价/g, '价)'));
+      s = replaceLatexCmd2(s, 'overset', (top, base) => {
+        if (/\\frown/.test(top)) return `⌒${base.trim()}`;
+        return `${base.trim()}(${top.trim()})`;
+      });
+      // 平均数 \bar{x} / \overline{AB}
+      s = replaceLatexCmd1(s, 'bar', inner => {
+        const t = inner.trim();
+        return t.length === 1 ? t + '\u0304' : t;
+      });
+      s = replaceLatexCmd1(s, 'overline', inner => inner.trim());
+      // \underbrace{99...9}_{6个9}
+      s = replaceLatexCmd1(s, 'underbrace', inner => inner.trim());
+      // n 次根号 \sqrt[3]{a}
+      s = s.replace(/\\sqrt\[([^\]]+)\]/g, (_, deg) => {
+        const d = deg.trim();
+        return d === '3' ? '∛\\__SQRTBODY__' : `${toSup(d)}√\\__SQRTBODY__`;
+      });
+      s = replaceLatexCmd1(s, '__SQRTBODY__', inner => {
+        const t = inner.trim();
+        return isSimpleToken(t) ? t : `(${t})`;
+      });
+      // 二次根号 \sqrt{...}
+      s = replaceLatexCmd1(s, 'sqrt', inner => {
+        const t = inner.trim();
+        if (!t || /^\\quad$/.test(t)) return '√(  )';
+        return isSimpleToken(t) ? `√${t}` : `√(${t})`;
+      });
+      // 分式 \frac / \dfrac / \tfrac（带分数如 3\frac{1}{2} -> 3又1/2；后接字母如 \frac{1}{2}a -> (1/2)a 防歧义）
+      for (const fcmd of ['frac', 'dfrac', 'tfrac']) {
+        s = replaceLatexCmd2(s, fcmd, (num, den, prevChar, nextChar) => {
+          const n = num.trim();
+          const d = den.trim();
+          if (/[0-9]/.test(prevChar) && /^\d+$/.test(n) && /^\d+$/.test(d)) {
+            return `又${n}/${d}`;
+          }
+          const ns = isSimpleToken(n) ? n : `(${n})`;
+          const ds = isSimpleToken(d) ? d : `(${d})`;
+          const core = `${ns}/${ds}`;
+          return /[a-zA-Z]/.test(nextChar) ? `(${core})` : core;
+        });
+      }
+      if (s === before) break;
+    }
+
+    // 6. 常用数学/物理/化学符号（全部加 (?![a-zA-Z]) 防止前缀误伤，如 \cdot 不伤 \cdots）
+    const symRules = [
+      [/\\cdots(?![a-zA-Z])/g, '…'],
+      [/\\ldots(?![a-zA-Z])/g, '…'],
+      [/\\dots(?![a-zA-Z])/g, '…'],
+      [/\\times(?![a-zA-Z])/g, '×'],
+      [/\\div(?![a-zA-Z])/g, '÷'],
+      [/\\pm(?![a-zA-Z])/g, '±'],
+      [/\\mp(?![a-zA-Z])/g, '∓'],
+      [/\\cdoth(?![a-zA-Z])/g, '·h'],
+      [/\\cdot(?![a-zA-Z])/g, '·'],
+      [/\\leq?(?![a-zA-Z])/g, '≤'],
+      [/\\geq?(?![a-zA-Z])/g, '≥'],
+      [/\\neq?(?![a-zA-Z])/g, '≠'],
+      [/\\approx(?![a-zA-Z])/g, '≈'],
+      [/\\equiv(?![a-zA-Z])/g, '≡'],
+      [/\\cong(?![a-zA-Z])/g, '≌'],
+      [/\\sim(?![a-zA-Z])/g, '~'],
+      [/\\propto(?![a-zA-Z])/g, '∝'],
+      [/\\angle(?![a-zA-Z])/g, '∠'],
+      [/\\triangle(?![a-zA-Z])/g, '△'],
+      [/\\parallel(?![a-zA-Z])/g, '∥'],
+      [/\\perp(?![a-zA-Z])/g, '⊥'],
+      [/\\odot(?![a-zA-Z])/g, '⊙'],
+      [/\\frown(?![a-zA-Z])/g, '⌒'],
+      [/\\therefore(?![a-zA-Z])/g, '∴'],
+      [/\\because(?![a-zA-Z])/g, '∵'],
+      [/\\iff(?![a-zA-Z])/g, '⇔'],
+      [/\\implies(?![a-zA-Z])/g, '⇒'],
+      [/\\Rightarrow(?![a-zA-Z])/g, '⇒'],
+      [/\\Leftarrow(?![a-zA-Z])/g, '⇐'],
+      [/\\leftrightarrow(?![a-zA-Z])/g, '↔'],
+      [/\\rightarrow(?![a-zA-Z])/g, '→'],
+      [/\\leftarrow(?![a-zA-Z])/g, '←'],
+      [/\\to(?![a-zA-Z])/g, '→'],
+      [/\\uparrow(?![a-zA-Z])/g, '↑'],
+      [/\\downarrow(?![a-zA-Z])/g, '↓'],
+      [/\\infty(?![a-zA-Z])/g, '∞'],
+      [/\\notin(?![a-zA-Z])/g, '∉'],
+      [/\\in(?![a-zA-Z])/g, '∈'],
+      [/\\subset(?![a-zA-Z])/g, '⊂'],
+      [/\\cup(?![a-zA-Z])/g, '∪'],
+      [/\\cap(?![a-zA-Z])/g, '∩'],
+      [/\\emptyset(?![a-zA-Z])/g, '∅'],
+      [/\\mum(?![a-zA-Z])/g, 'μm'],
+      [/\\Delta(?![a-zA-Z])/g, 'Δ'],
+      [/\\Omega(?![a-zA-Z])/g, 'Ω'],
+      [/\\Sigma(?![a-zA-Z])/g, 'Σ'],
+      [/\\Phi(?![a-zA-Z])/g, 'Φ'],
+      [/\\alpha(?![a-zA-Z])/g, 'α'],
+      [/\\beta(?![a-zA-Z])/g, 'β'],
+      [/\\gamma(?![a-zA-Z])/g, 'γ'],
+      [/\\delta(?![a-zA-Z])/g, 'δ'],
+      [/\\theta(?![a-zA-Z])/g, 'θ'],
+      [/\\lambda(?![a-zA-Z])/g, 'λ'],
+      [/\\mu(?![a-zA-Z])/g, 'μ'],
+      [/\\pi(?![a-zA-Z])/g, 'π'],
+      [/\\rho(?![a-zA-Z])/g, 'ρ'],
+      [/\\sigma(?![a-zA-Z])/g, 'σ'],
+      [/\\phi(?![a-zA-Z])/g, 'φ'],
+      [/\\omega(?![a-zA-Z])/g, 'ω'],
+      [/\\eta(?![a-zA-Z])/g, 'η'],
+      [/\\(sin|cos|tan|cot|sec|csc|log|ln|lg|max|min|lim|mod)(?![a-zA-Z])/g, '$1'],
+      [/\\q?quad(?![a-zA-Z])/g, '  '],
+      [/\\[;,:! ]/g, ' '],
+      [/\\%/g, '%'],
+      [/\\_/g, '_'],
+      [/\\&/g, '&'],
+      [/\\#/g, '#'],
+      [/\\\$/g, '$'],
+      [/\\\{/g, '{'],
+      [/\\\}/g, '}'],
+      [/\\\\/g, '；'],
+    ];
+    for (const [re, rep] of symRules) s = s.replace(re, rep);
+
+    // 7. 上标/下标转 Unicode（含花括号分组，如 ^{2n} -> ²ⁿ，_{|m|} -> 简洁括号，H_2O -> H₂O）
+    s = s.replace(/\{\}\^/g, '^');
+    s = s.replace(/\^\{([^{}]+)\}/g, (_, g) => {
+      const t = g.trim();
+      if ([...t].every(c => supMap[c])) return toSup(t);
+      return `^(${t})`;
+    });
     s = s.replace(/\^([0-9n])/g, (_, c) => supMap[c] || ('^' + c));
 
-    // 清理多余 Markdown 语法和重复冒号（保留首尾有意空格，避免相邻 Run 粘连）
+    s = s.replace(/_\{([^{}]+)\}/g, (_, g) => {
+      const t = g.trim();
+      if ([...t].every(c => subMap[c])) return toSub(t);
+      return `(${t})`;
+    });
+    s = s.replace(/([A-Za-z)\]])_([0-9]+)(?![0-9_])/g, (_, pre, d) => pre + toSub(d));
+
+    // 8. 清理多余 Markdown 语法、连空格和重复冒号（保留首尾有意空格，避免相邻 Run 粘连）
     s = s.replace(/\*\*(.*?)\*\*/g, '$1')
       .replace(/`([^`]+)`/g, '$1')
       .replace(/<br\s*\/?>/gi, '\n')
       .replace(/<[^>]+>/g, '')
+      .replace(/[ ]{2,}(?=\S)/g, ' ')
+      .replace(/([∠△]) (?=[A-Z])/g, '$1')
+      .replace(/(\d) (?=%)/g, '$1')
       .replace(/：+/g, '：')
       .replace(/：\s*:/g, '：')
       .replace(/:\s*：/g, '：');

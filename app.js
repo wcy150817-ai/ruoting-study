@@ -6,8 +6,11 @@
 (function installStaticCloudAdapter() {
   if (typeof window === 'undefined' || typeof window.fetch !== 'function') return;
   const origFetch = window.fetch.bind(window);
+  window.__zxOrigFetch = origFetch;
   const host = (window.location && window.location.hostname) || '';
-  let isStaticMode = Boolean(host && host !== 'localhost' && host !== '127.0.0.1');
+  // 支持通过 ?static=1 在本地测试静态分片模式，线上自动走静态分片模式
+  const forceStatic = Boolean(window.location && /(?:[?&])static=1/.test(window.location.search || ''));
+  let isStaticMode = forceStatic || Boolean(host && host !== 'localhost' && host !== '127.0.0.1');
 
   const KP_UPDATES_KEY = 'zx_static_kp_updates_v1';
   const CUSTOM_Q_KEY = 'zx_static_custom_questions_v1';
@@ -40,13 +43,39 @@
   };
 
   let cachedStaticData = null;
-  window.__zxResetStaticDataCache = () => { cachedStaticData = null; };
+  window.__zxResetStaticDataCache = () => {
+    // 保留已下载的只读分片基线 window.__zxStaticBaseData，仅清零 overlay，账号切换无需重下题库！
+    cachedStaticData = window.__zxStaticBaseData || null;
+  };
   const loadAndMergeStaticData = async () => {
     if (!cachedStaticData) {
-      const r = await origFetch('/data.json');
-      cachedStaticData = await r.json();
+      if (window.__zxStaticBaseData) {
+        cachedStaticData = window.__zxStaticBaseData;
+      } else if (window.ZxLoader && typeof window.ZxLoader.fetchJson === 'function') {
+        try {
+          cachedStaticData = await window.ZxLoader.fetchJson('/data_chunks/index.json');
+          window.ZxLoader.markDataIndexLoaded();
+        } catch (err) {
+          if (err && err.status === 404) {
+            cachedStaticData = await window.ZxLoader.fetchJson('/data.json');
+          } else {
+            throw err;
+          }
+        }
+      } else {
+        const r = await origFetch('/data.json');
+        cachedStaticData = await r.json();
+      }
+      window.__zxStaticBaseData = cachedStaticData;
     }
-    const data = JSON.parse(JSON.stringify(cachedStaticData));
+    // 轻量浅拷贝（替换原有的 6.4MB JSON.parse(JSON.stringify) 全量深拷贝，移动端零卡顿）
+    const data = Object.assign({}, cachedStaticData, {
+      knowledgePoints: Array.isArray(cachedStaticData.knowledgePoints)
+        ? cachedStaticData.knowledgePoints.map(kp => Object.assign({}, kp, {
+            records: Array.isArray(kp.records) ? kp.records.slice() : []
+          }))
+        : []
+    });
     const kpUpdates = readJsonStorage(KP_UPDATES_KEY, {});
     const customQs = readJsonStorage(CUSTOM_Q_KEY, null);
     if (Array.isArray(customQs)) {
@@ -1104,6 +1133,9 @@ function countKpQuestions(kp) {
   if (!kp || kp.isUnverified || (kp.status || '').includes('🔒待精校')) return 0;
   if (Array.isArray(kp.quizItems) && kp.quizItems.length > 0) {
     return kp.quizItems.length;
+  }
+  if (typeof kp._quizCount === 'number' && kp._quizCount > 0) {
+    return kp._quizCount;
   }
   return 0;
 }
@@ -3930,6 +3962,13 @@ function drillSelectSubject(subjName) {
   }
   STATE.homeSelectedChapter = 'ALL';
   STATE.drillLevel = 'CHAPTER';
+  if (window.ZxLoader && !window.ZxLoader.isSubjectDataLoaded(subjName)) {
+    window.ZxLoader.ensureSubjectData(subjName).then(() => {
+      if (STATE.activeTab === 'macro' && STATE.homeSelectedSubject === subjName) {
+        renderMacroView();
+      }
+    }).catch(() => {});
+  }
   renderMacroView();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -3942,6 +3981,20 @@ function drillSelectChapter(chKey, initialSubMode = 'ARCHETYPE') {
   STATE.chapterCardIdx = 0;
   STATE.chapterCardFlipped = false;
   STATE.drillLevel = 'POINTS';
+  if (window.ZxLoader) {
+    const tasks = [];
+    if (STATE.homeSelectedSubject && !window.ZxLoader.isSubjectDataLoaded(STATE.homeSelectedSubject)) {
+      tasks.push(window.ZxLoader.ensureSubjectData(STATE.homeSelectedSubject));
+    }
+    if (STATE.chapterSubMode === 'ARCHETYPE' && typeof renderUnitArchetypeMatrixHtml !== 'function') {
+      tasks.push(window.ZxLoader.ensureModule('archetype'));
+    }
+    if (tasks.length) {
+      Promise.all(tasks).then(() => {
+        if (STATE.activeTab === 'macro' && STATE.drillLevel === 'POINTS') renderMacroView();
+      }).catch(() => {});
+    }
+  }
   renderMacroView();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -4014,6 +4067,13 @@ function selectMesoChapter(chKey) {
 
 function openChapterQuizModal(subjName, semester, chapterTitle, studyStyle = 'quest') {
   if (!STATE.data) return;
+  if (window.ZxLoader && !window.ZxLoader.isSubjectDataLoaded(subjName)) {
+    showToast(`正在加载「${subjName}」题库…`);
+    window.ZxLoader.ensureSubjectData(subjName)
+      .then(() => openChapterQuizModal(subjName, semester, chapterTitle, studyStyle))
+      .catch(() => showToast('题库加载失败，请重试'));
+    return;
+  }
   playCommercialSound('click');
   const pool = STATE.data.knowledgePoints
     .filter(k => k.subject === subjName && (semester === 'ALL' || k.semester === semester) && k.chapter === chapterTitle && !k.isUnverified && !(k.status || '').includes('🔒待精校') && countKpQuestions(k) > 0)
@@ -4056,6 +4116,19 @@ function openChapterQuizModal(subjName, semester, chapterTitle, studyStyle = 'qu
 function setSubjectVisualMode(mode) {
   playCommercialSound('tab');
   STATE.subjectVisualMode = mode;
+  if (window.ZxLoader) {
+    const subj = STATE.homeSelectedSubject || '数学';
+    const tasks = [];
+    if (!window.ZxLoader.isSubjectDataLoaded(subj)) tasks.push(window.ZxLoader.ensureSubjectData(subj));
+    if (mode === 'ARCHETYPE' && typeof renderUnitArchetypeMatrixHtml !== 'function') tasks.push(window.ZxLoader.ensureModule('archetype'));
+    if (mode === 'PAPER_GEN' && typeof renderSubjectPaperGeneratorHtml !== 'function') tasks.push(window.ZxLoader.ensureModule('paper'));
+    if (mode === 'SPECIAL' && !window.ZxLoader.isCompendiumSubjectLoaded(subj)) tasks.push(window.ZxLoader.ensureCompendiumSubject(subj));
+    if (tasks.length) {
+      Promise.all(tasks).then(() => {
+        if (STATE.activeTab === 'macro' && STATE.subjectVisualMode === mode) renderMacroView();
+      }).catch(() => {});
+    }
+  }
   renderMacroView();
 }
 
@@ -4866,11 +4939,26 @@ function renderMacroView() {
     } else if (vMode === 'SKILL_TREE') {
       mainSubjectStageHtml = renderRpgSkillTreeHtml(curSubjName, curSem, chapters, subjSemKps, subjTheme);
     } else if (vMode === 'SPECIAL') {
+      if (window.ZxLoader && !window.ZxLoader.isCompendiumSubjectLoaded(curSubjName)) {
+        window.ZxLoader.ensureCompendiumSubject(curSubjName).then(() => {
+          if (STATE.activeTab === 'macro' && STATE.subjectVisualMode === 'SPECIAL') renderMacroView();
+        }).catch(() => {});
+      }
       mainSubjectStageHtml = renderSubjectSpecialCampsHtml(curSubjName, curSem, subjSemKps, subjTheme);
-    } else if (vMode === 'PAPER_GEN' && typeof renderSubjectPaperGeneratorHtml === 'function') {
-      mainSubjectStageHtml = renderSubjectPaperGeneratorHtml(curSubjName, curSem);
-    } else if (vMode === 'ARCHETYPE' && typeof renderUnitArchetypeMatrixHtml === 'function') {
-      mainSubjectStageHtml = renderUnitArchetypeMatrixHtml(curSubjName, curSem, chapters, null);
+    } else if (vMode === 'PAPER_GEN') {
+      if (typeof renderSubjectPaperGeneratorHtml === 'function') {
+        mainSubjectStageHtml = renderSubjectPaperGeneratorHtml(curSubjName, curSem);
+      } else {
+        mainSubjectStageHtml = `<div style="padding:36px;text-align:center;color:#64748b;font-weight:700;">正在加载按单元组卷引擎…</div>`;
+        if (window.ZxLoader) window.ZxLoader.ensureModule('paper').then(() => renderMacroView()).catch(() => {});
+      }
+    } else if (vMode === 'ARCHETYPE') {
+      if (typeof renderUnitArchetypeMatrixHtml === 'function') {
+        mainSubjectStageHtml = renderUnitArchetypeMatrixHtml(curSubjName, curSem, chapters, null);
+      } else {
+        mainSubjectStageHtml = `<div style="padding:36px;text-align:center;color:#64748b;font-weight:700;">正在加载题型解法矩阵…</div>`;
+        if (window.ZxLoader) window.ZxLoader.ensureModule('archetype').then(() => renderMacroView()).catch(() => {});
+      }
     } else {
       mainSubjectStageHtml = `<div class="drill-grid-2col">${chCardsHtml}</div>`;
     }
@@ -5115,8 +5203,13 @@ function renderMacroView() {
         </div>
       </div>
     `;
-  } else if (subMode === 'ARCHETYPE' && typeof renderUnitArchetypeMatrixHtml === 'function') {
-    stageBodyHtml = renderUnitArchetypeMatrixHtml(curSubjName, curSem, [activeCh], activeCh.chapter);
+  } else if (subMode === 'ARCHETYPE') {
+    if (typeof renderUnitArchetypeMatrixHtml === 'function') {
+      stageBodyHtml = renderUnitArchetypeMatrixHtml(curSubjName, curSem, [activeCh], activeCh.chapter);
+    } else {
+      stageBodyHtml = `<div style="padding:36px;text-align:center;color:#64748b;font-weight:700;">正在加载题型解法矩阵…</div>`;
+      if (window.ZxLoader) window.ZxLoader.ensureModule('archetype').then(() => renderMacroView()).catch(() => {});
+    }
   } else {
     const pointRowsHtml = activeCh.items.map((k, idx) => {
       const isMastered = k.status.includes('已吃透');
@@ -5450,6 +5543,13 @@ function openSingleKpQuizModal(kpId, studyStyle = 'quest') {
   if (!STATE.data) return;
   const kp = STATE.data.knowledgePoints.find(k => k.id === kpId || k.corePoint === kpId);
   if (!kp) return;
+  if (kp._stub && window.ZxLoader && !window.ZxLoader.isSubjectDataLoaded(kp.subject)) {
+    showToast(`正在加载「${kp.subject}」闯关题库…`);
+    window.ZxLoader.ensureSubjectData(kp.subject)
+      .then(() => openSingleKpQuizModal(kpId, studyStyle))
+      .catch(() => showToast('题库加载失败，请重试'));
+    return;
+  }
   if (kp.isUnverified || (kp.status || '').includes('🔒待精校') || countKpQuestions(kp) === 0) {
     showToast('🔒 本课属于高年级待精校预习章节，当前仅开放讲义浏览，暂不开放刷题闯关');
     return;
@@ -5563,6 +5663,13 @@ function openMicroDrawer(kpId) {
   );
   if (!kp) {
     showToast('未找到该知识点卡片: ' + kpId);
+    return;
+  }
+  if (kp._stub && window.ZxLoader && !window.ZxLoader.isSubjectDataLoaded(kp.subject)) {
+    showToast(`正在加载「${kp.subject}」讲义详情…`);
+    window.ZxLoader.ensureSubjectData(kp.subject)
+      .then(() => openMicroDrawer(kpId))
+      .catch(() => showToast('讲义加载失败，请重试'));
     return;
   }
   STATE.activeDrawerKp = kp;
@@ -6289,6 +6396,18 @@ function renderSyllabusView() {
   const container = document.getElementById('view-syllabus');
   if (!STATE.data) return;
 
+  if ((!Array.isArray(STATE.data.syllabi) || STATE.data.syllabi.length === 0) && window.ZxLoader) {
+    window.ZxLoader.renderLoadingCard('view-syllabus', '教材大纲');
+    window.ZxLoader.ensureSyllabi()
+      .then(() => {
+        if (STATE.activeTab === 'syllabus') renderSyllabusView();
+      })
+      .catch(() => {
+        window.ZxLoader.renderRetryCard('view-syllabus', '教材大纲', () => renderSyllabusView());
+      });
+    return;
+  }
+
   const syllabi = STATE.data.syllabi;
   const activeSubj = STATE.activeSyllabusSubject || '数学';
   const subjSyllabi = syllabi.filter(s => s.subject === activeSubj);
@@ -6383,19 +6502,154 @@ function selectSyllabusDoc(sylId) {
 function jumpToSyllabus(subjName, semester) {
   closeMicroDrawer();
   STATE.activeSyllabusSubject = subjName;
-  if (STATE.data) {
-    const match =
-      STATE.data.syllabi.find(s => s.subject === subjName && s.semester === semester) ||
-      STATE.data.syllabi.find(s => s.subject === subjName && semester && s.semester === semester.slice(0, 2)) ||
-      STATE.data.syllabi.find(s => s.subject === subjName);
-    if (match) STATE.activeSyllabusId = match.id;
+  const finishJump = () => {
+    if (STATE.data && Array.isArray(STATE.data.syllabi)) {
+      const match =
+        STATE.data.syllabi.find(s => s.subject === subjName && s.semester === semester) ||
+        STATE.data.syllabi.find(s => s.subject === subjName && semester && s.semester === semester.slice(0, 2)) ||
+        STATE.data.syllabi.find(s => s.subject === subjName);
+      if (match) STATE.activeSyllabusId = match.id;
+    }
+    switchTab('syllabus');
+  };
+  if (STATE.data && (!Array.isArray(STATE.data.syllabi) || STATE.data.syllabi.length === 0) && window.ZxLoader) {
+    switchTab('syllabus');
+    window.ZxLoader.ensureSyllabi().then(finishJump).catch(() => {});
+    return;
   }
-  switchTab('syllabus');
+  finishJump();
 }
 
 // ============================================================================
 // 交互控制：切换标签页、筛选、双向保存至 Obsidian、原图放大镜
 // ============================================================================
+
+function injectUniversalActionBarIfReady(tabName) {
+  if (['phonics', 'exam', 'charts', 'syllabus', 'meso'].includes(tabName) && typeof renderUniversalPageActionBar === 'function') {
+    const sec = document.getElementById('view-' + tabName);
+    if (sec && !sec.querySelector('.universal-page-bar')) {
+      const info = getActiveTabTitleInfo();
+      sec.insertAdjacentHTML('afterbegin', renderUniversalPageActionBar(info.id, info.title, info.subtitle));
+    }
+  }
+}
+
+function renderTabWithLazyModules(tabName) {
+  if (!STATE.data) return;
+  const loader = window.ZxLoader;
+  const runLazy = (viewId, label, promiseFactory, renderFn) => {
+    let finished = false;
+    const spinnerTimer = setTimeout(() => {
+      if (!finished && STATE.activeTab === tabName && loader) {
+        loader.renderLoadingCard(viewId, label);
+      }
+    }, 100);
+    promiseFactory()
+      .then(() => {
+        finished = true;
+        clearTimeout(spinnerTimer);
+        if (STATE.activeTab === tabName) {
+          renderFn();
+          injectUniversalActionBarIfReady(tabName);
+        }
+      })
+      .catch(err => {
+        finished = true;
+        clearTimeout(spinnerTimer);
+        console.error(`[switchTab:${tabName}] lazy load failed:`, err);
+        if (STATE.activeTab === tabName && loader) {
+          loader.renderRetryCard(viewId, label, () => renderTabWithLazyModules(tabName));
+        }
+      });
+  };
+
+  if (tabName === 'macro') { renderMacroView(); return; }
+  if (tabName === 'meso') { renderMesoView(); injectUniversalActionBarIfReady(tabName); return; }
+  if (tabName === 'charts') { renderChartsView(); injectUniversalActionBarIfReady(tabName); return; }
+  if (tabName === 'exam') { renderExamView(); injectUniversalActionBarIfReady(tabName); return; }
+  if (tabName === 'genes') { renderGenesView(); return; }
+  if (tabName === 'syllabus') {
+    if (loader && (!Array.isArray(STATE.data.syllabi) || STATE.data.syllabi.length === 0)) {
+      runLazy('view-syllabus', '教材大纲', () => loader.ensureSyllabi(), () => renderSyllabusView());
+    } else {
+      renderSyllabusView();
+      injectUniversalActionBarIfReady(tabName);
+    }
+    return;
+  }
+  if (tabName === 'phonics') {
+    if (typeof renderPhonicsView === 'function') {
+      renderPhonicsView();
+      injectUniversalActionBarIfReady(tabName);
+    } else if (loader) {
+      runLazy('view-phonics', '自然拼读与48音标', () => loader.ensureModule('phonics'), () => {
+        if (typeof renderPhonicsView === 'function') renderPhonicsView();
+      });
+    }
+    return;
+  }
+  if (tabName === 'qbank') {
+    const needMod = typeof renderCustomQBankView !== 'function';
+    const needData = loader && loader.ALL_SUBJECTS.some(s => !loader.isSubjectDataLoaded(s));
+    if (!needMod && !needData) {
+      renderCustomQBankView();
+    } else if (loader) {
+      runLazy('view-qbank', '全科题库管理中心', () => Promise.all([loader.ensureModule('qbank'), loader.ensureAllSubjectsData()]), () => {
+        if (typeof renderCustomQBankView === 'function') renderCustomQBankView();
+      });
+    }
+    return;
+  }
+  if (tabName === 'mastermap') {
+    const targetSubj = (window.MASTER_MAP_STATE && window.MASTER_MAP_STATE.subject && window.MASTER_MAP_STATE.subject !== 'ALL')
+      ? window.MASTER_MAP_STATE.subject
+      : '语文';
+    if (typeof renderMasterMapView === 'function' && (!loader || (loader.isCompendiumSubjectLoaded(targetSubj) && loader.isSubjectDataLoaded(targetSubj)))) {
+      renderMasterMapView();
+    } else if (loader) {
+      runLazy('view-mastermap', `${targetSubj} · 提分宝典导图`, () => loader.ensureMasterMapDeps(targetSubj), () => {
+        if (typeof renderMasterMapView === 'function') renderMasterMapView();
+      });
+    }
+    return;
+  }
+  if (tabName === 'unitcheck') {
+    const targetSubj = (window.__zxPendingUcRoute && window.__zxPendingUcRoute.subj)
+      || (window.__UC_TEST_API && window.__UC_TEST_API.UC_STATE && window.__UC_TEST_API.UC_STATE.subject)
+      || '英语';
+    if (typeof renderUnitChecklistView === 'function' && (!loader || loader.isChecklistSubjectLoaded(targetSubj))) {
+      renderUnitChecklistView();
+    } else if (loader) {
+      runLazy('view-unitcheck', `${targetSubj} · 单元词句过关`, () => loader.ensureUnitCheckDeps(targetSubj), () => {
+        if (typeof renderUnitChecklistView === 'function') renderUnitChecklistView();
+      });
+    }
+    return;
+  }
+  if (tabName === 'wordflow') {
+    if (typeof renderWordFlowView === 'function' && Array.isArray(window.WORDFLOW_DECK) && window.WORDFLOW_DECK.length > 0) {
+      renderWordFlowView();
+    } else if (loader) {
+      runLazy('view-wordflow', '沉浸式极速刷词', () => loader.ensureWordFlowDeps(), () => {
+        if (typeof renderWordFlowView === 'function') renderWordFlowView();
+      });
+    }
+    return;
+  }
+  if (tabName === 'preview') {
+    const targetSubj = (window.__zxPendingPreviewRoute && window.__zxPendingPreviewRoute.subj)
+      || STATE.homeSelectedSubject
+      || '数学';
+    if (typeof renderPreviewCoachView === 'function' && (!loader || (loader.isSubjectDataLoaded(targetSubj) && loader.isCompendiumSubjectLoaded(targetSubj) && loader.isChecklistSubjectLoaded(targetSubj) && window.PREVIEW_TIPS_CURATED))) {
+      renderPreviewCoachView();
+    } else if (loader) {
+      runLazy('view-preview', `${targetSubj} · 科学预习舱`, () => loader.ensurePreviewDeps(targetSubj), () => {
+        if (typeof renderPreviewCoachView === 'function') renderPreviewCoachView();
+      });
+    }
+    return;
+  }
+}
 
 function switchTab(tabName, opts = {}) {
   const preserveSub = Boolean(opts && opts.preserveSubState);
@@ -6419,27 +6673,8 @@ function switchTab(tabName, opts = {}) {
     sec.classList.toggle('active', sec.id === 'view-' + tabName);
   });
 
-  if (tabName === 'macro') renderMacroView();
-  if (tabName === 'meso') renderMesoView();
-  if (tabName === 'charts') renderChartsView();
-  if (tabName === 'exam') renderExamView();
-  if (tabName === 'genes') renderGenesView();
-  if (tabName === 'syllabus') renderSyllabusView();
-  if (tabName === 'phonics') renderPhonicsView();
-  if (tabName === 'qbank' && typeof renderCustomQBankView === 'function') renderCustomQBankView();
-  if (tabName === 'mastermap' && typeof renderMasterMapView === 'function') renderMasterMapView();
-  if (tabName === 'unitcheck' && typeof renderUnitChecklistView === 'function') renderUnitChecklistView();
-  if (tabName === 'wordflow' && typeof renderWordFlowView === 'function') renderWordFlowView();
-  if (tabName === 'preview' && typeof renderPreviewCoachView === 'function') renderPreviewCoachView();
+  renderTabWithLazyModules(tabName);
 
-  // 为非组卷/题库的二级视图顶部自动注入通用导出与打印动作条
-  if (['phonics', 'exam', 'charts', 'syllabus', 'meso'].includes(tabName) && typeof renderUniversalPageActionBar === 'function') {
-    const sec = document.getElementById('view-' + tabName);
-    if (sec && !sec.querySelector('.universal-page-bar')) {
-      const info = getActiveTabTitleInfo();
-      sec.insertAdjacentHTML('afterbegin', renderUniversalPageActionBar(info.id, info.title, info.subtitle));
-    }
-  }
   if (window.ZxRouter && typeof window.ZxRouter.sync === 'function') {
     window.ZxRouter.sync(!preserveSub);
   }
@@ -6641,11 +6876,32 @@ function stopQuizStopwatch() {
 
 function openHuyisiQuizModal(defaultSubject, defaultMode, defaultStyle) {
   if (!STATE.data) return;
+  const upperSem = STATE.stageFocus === 'ALL' ? SAVED_DEFAULT_SEMESTER : STATE.stageFocus;
+  const activeNames = getActiveSubjectNamesForStage(upperSem);
+  const resolvedSubj = defaultSubject || ((STATE.quiz.subject !== 'ACTIVE_ALL' && !activeNames.includes(STATE.quiz.subject))
+    ? (activeNames.includes(STATE.homeSelectedSubject) ? STATE.homeSelectedSubject : 'ACTIVE_ALL')
+    : STATE.quiz.subject);
+  const resolvedStyle = defaultStyle || STATE.quiz.studyStyle;
+  if (window.ZxLoader) {
+    const needSubjs = (resolvedSubj === 'ACTIVE_ALL' || resolvedSubj === 'ALL')
+      ? activeNames
+      : [resolvedSubj];
+    const missingData = needSubjs.filter(s => !window.ZxLoader.isSubjectDataLoaded(s));
+    const dictTarget = resolvedSubj === 'ACTIVE_ALL' ? '英语' : resolvedSubj;
+    const needComp = resolvedStyle === 'dictation' && !window.ZxLoader.isCompendiumSubjectLoaded(dictTarget);
+    if (missingData.length > 0 || needComp) {
+      showToast('正在加载对应学科题库，马上开测…');
+      const tasks = missingData.map(s => window.ZxLoader.ensureSubjectData(s));
+      if (needComp) tasks.push(window.ZxLoader.ensureCompendiumSubject(dictTarget));
+      Promise.all(tasks)
+        .then(() => openHuyisiQuizModal(defaultSubject, defaultMode, defaultStyle))
+        .catch(() => showToast('题库加载失败，请重试'));
+      return;
+    }
+  }
   playCommercialSound('open');
   // 升级 4：严格同步上一级页面的学年学期
-  const upperSem = STATE.stageFocus === 'ALL' ? SAVED_DEFAULT_SEMESTER : STATE.stageFocus;
   STATE.quiz.semester = upperSem;
-  const activeNames = getActiveSubjectNamesForStage(upperSem);
 
   if (defaultSubject) {
     STATE.quiz.subject = defaultSubject;
@@ -6670,6 +6926,16 @@ function openHuyisiQuizModal(defaultSubject, defaultMode, defaultStyle) {
 
 function openDictationModal(subjName) {
   if (!STATE.data) return;
+  const targetSubj = subjName || STATE.homeSelectedSubject || '英语';
+  if (window.ZxLoader && (!window.ZxLoader.isSubjectDataLoaded(targetSubj) || !window.ZxLoader.isCompendiumSubjectLoaded(targetSubj))) {
+    showToast(`正在加载「${targetSubj}」听写词库…`);
+    Promise.all([
+      window.ZxLoader.ensureSubjectData(targetSubj),
+      window.ZxLoader.ensureCompendiumSubject(targetSubj)
+    ]).then(() => openDictationModal(subjName))
+      .catch(() => showToast('听写词库加载失败，请重试'));
+    return;
+  }
   playCommercialSound('open');
   const upperSem = STATE.stageFocus === 'ALL' ? SAVED_DEFAULT_SEMESTER : STATE.stageFocus;
   STATE.quiz.semester = upperSem;
@@ -7082,6 +7348,17 @@ function handleMatchTileClick(tileId) {
 
 function launchDaily25MinRoutine() {
   if (!STATE.data) return;
+  if (window.ZxLoader) {
+    const activeNames = getActiveSubjectNamesForStage('初一上');
+    const missing = activeNames.filter(s => !window.ZxLoader.isSubjectDataLoaded(s));
+    if (missing.length > 0) {
+      showToast('正在加载今日 25 分钟闭环题库…');
+      Promise.all(missing.map(s => window.ZxLoader.ensureSubjectData(s)))
+        .then(() => launchDaily25MinRoutine())
+        .catch(() => showToast('闭环题库加载失败，请重试'));
+      return;
+    }
+  }
   playCommercialSound('open');
   STATE.stageFocus = '初一上';
   STATE.quiz.semester = '初一上';
@@ -8722,13 +8999,16 @@ function applyLightboxTransform() {
           switchTab('macro', { preserveSubState: true, noScroll: true });
         }
       } else if (tab === 'preview') {
+        const pvRoute = {
+          sem: params.get('sem') || '',
+          subj: params.get('subj') || '',
+          kp: params.get('kp') || '',
+          mode: params.get('mode') || 'quick'
+        };
         if (typeof window.__zxRestorePreviewRouteState === 'function') {
-          window.__zxRestorePreviewRouteState({
-            sem: params.get('sem') || '',
-            subj: params.get('subj') || '',
-            kp: params.get('kp') || '',
-            mode: params.get('mode') || 'quick'
-          });
+          window.__zxRestorePreviewRouteState(pvRoute);
+        } else {
+          window.__zxPendingPreviewRoute = pvRoute;
         }
         switchTab('preview', { preserveSubState: true, noScroll: true });
       } else if (tab === 'mastermap') {
@@ -8738,13 +9018,16 @@ function applyLightboxTransform() {
         }
         switchTab('mastermap', { preserveSubState: true, noScroll: true });
       } else if (tab === 'unitcheck') {
+        const ucRoute = {
+          sem: params.get('sem') || '',
+          subj: params.get('subj') || '',
+          list: params.get('list') || '',
+          ch: params.get('ch') || 'words'
+        };
         if (typeof window.__zxRestoreUcRouteState === 'function') {
-          window.__zxRestoreUcRouteState({
-            sem: params.get('sem') || '',
-            subj: params.get('subj') || '',
-            list: params.get('list') || '',
-            ch: params.get('ch') || 'words'
-          });
+          window.__zxRestoreUcRouteState(ucRoute);
+        } else {
+          window.__zxPendingUcRoute = ucRoute;
         }
         switchTab('unitcheck', { preserveSubState: true, noScroll: true });
       } else if (tab === 'qbank') {
@@ -8783,18 +9066,7 @@ window.refreshActiveTabView = function () {
   if (!STATE.data) return;
   renderStageControlBar();
   const t = STATE.activeTab || 'macro';
-  if (t === 'macro') renderMacroView();
-  if (t === 'meso') renderMesoView();
-  if (t === 'charts') renderChartsView();
-  if (t === 'exam') renderExamView();
-  if (t === 'genes') renderGenesView();
-  if (t === 'syllabus') renderSyllabusView();
-  if (t === 'phonics') renderPhonicsView();
-  if (t === 'qbank' && typeof renderCustomQBankView === 'function') renderCustomQBankView();
-  if (t === 'mastermap' && typeof renderMasterMapView === 'function') renderMasterMapView();
-  if (t === 'unitcheck' && typeof renderUnitChecklistView === 'function') renderUnitChecklistView();
-  if (t === 'wordflow' && typeof renderWordFlowView === 'function') renderWordFlowView();
-  if (t === 'preview' && typeof renderPreviewCoachView === 'function') renderPreviewCoachView();
+  renderTabWithLazyModules(t);
 };
 
 // 初始化加载与实时同步
@@ -8806,27 +9078,45 @@ async function reloadVaultData(showNotice = true, skipRender = false) {
     STATE.data = await res.json();
     const navTot = document.getElementById('navTotalPoints');
     if (navTot) navTot.textContent = STATE.data.knowledgePoints.length;
-    if (syncEl) syncEl.textContent = `已同步 (${STATE.data.knowledgePoints.length}考点 / ${STATE.data.syllabi.length}大纲)`;
+    if (syncEl) syncEl.textContent = `已同步 (${STATE.data.knowledgePoints.length}考点)`;
 
     if (!skipRender) {
       window.refreshActiveTabView();
     }
 
     if (showNotice) showToast('题库数据已更新');
+    return true;
   } catch (err) {
     if (syncEl) syncEl.textContent = '同步异常';
     console.error(err);
+    if (!STATE.data && window.ZxLoader) {
+      window.ZxLoader.renderRetryCard('view-macro', '智学空间核心题库', async () => {
+        const ok = await reloadVaultData(false, false);
+        if (ok && window.ZxRouter && typeof window.ZxRouter.restoreFromHash === 'function') {
+          window.ZxRouter.restoreFromHash();
+        }
+      });
+    }
+    return false;
   }
 }
 
 window.addEventListener('DOMContentLoaded', async () => {
+  // 并行启动云端登录态校验与轻量题库索引拉取，绝不因数据库冷启动阻塞首屏！
   if (window.AuthSync && typeof window.AuthSync.init === 'function') {
-    await window.AuthSync.init();
+    window.AuthSync.init().catch(() => {});
   }
-  await reloadVaultData(false, true);
+  const ok = await reloadVaultData(false, true);
+  if (!ok) return;
   if (window.ZxRouter && typeof window.ZxRouter.restoreFromHash === 'function') {
     window.ZxRouter.restoreFromHash();
   } else {
     window.refreshActiveTabView();
+  }
+  // 首页就绪后静默预热默认选中科目（约 50KB gzip），点击即秒开
+  if (window.ZxLoader && STATE.activeTab === 'macro' && STATE.homeSelectedSubject) {
+    setTimeout(() => {
+      window.ZxLoader.ensureSubjectData(STATE.homeSelectedSubject).catch(() => {});
+    }, 300);
   }
 });

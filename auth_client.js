@@ -701,12 +701,20 @@
 
   async function initAuth() {
     renderAuthAnchor();
+    let loggedInRestored = false;
     try {
-      const res = await fetch('/api/auth?action=me', { credentials: 'same-origin' });
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+      const res = await fetch('/api/auth?action=me', {
+        credentials: 'same-origin',
+        signal: ctrl ? ctrl.signal : undefined
+      });
+      if (timer) clearTimeout(timer);
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.ok && data.user) {
         window.AUTH_STATE.user = data.user;
         await pullStateFromCloud(data.user.grade);
+        loggedInRestored = true;
         if (typeof window.__zxReloadPreviewFromLocal === 'function') window.__zxReloadPreviewFromLocal();
         if (typeof window.__zxReloadUcFromLocal === 'function') window.__zxReloadUcFromLocal();
         if (typeof window.__zxReloadWordFlowFromLocal === 'function') window.__zxReloadWordFlowFromLocal();
@@ -714,6 +722,10 @@
     } catch (_) {}
     window.AUTH_STATE.initialized = true;
     renderAuthAnchor();
+    // 若首页已并行首屏渲染完，而云端登录态刚拉回最新进度，则立刻无感叠合并刷新视图（零网络重拉）
+    if (loggedInRestored && window.STATE && window.STATE.data) {
+      await refreshAppViewsAfterAccountChange();
+    }
     return window.AUTH_STATE.user;
   }
 

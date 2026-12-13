@@ -8,7 +8,7 @@
 // 5. 支持按「全部 / 仅未吃透与易错 / 仅星标 / 红字挖空默写卷」一键 A4 打印、导出 Word 与 Markdown
 // =========================================================================
 
-window.MASTER_MAP_STATE = {
+window.MASTER_MAP_STATE = Object.assign({
   subject: '语文',        // 当前选中的科目，或 'ALL'
   viewMode: 'MINDMAP',    // 'MINDMAP' (🗺️互动知识导图树) | 'SHEET' (📄视频同款双栏红字讲义)
   pillarFilter: 'ALL',    // 'ALL' | 'BASE' | 'SOP' | 'TRAP' | 'VAULT'
@@ -19,7 +19,7 @@ window.MASTER_MAP_STATE = {
   editingNoteId: null,    // 当前正在编辑批注的节点 ID
   marks: {},              // id -> { status: 'todo'|'review'|'done', starred: bool, note: string }
   loadedFromServer: false
-};
+}, window.MASTER_MAP_STATE || {});
 
 // 初始化加载本地与服务端标记数据
 (function initMasterMarks() {
@@ -381,6 +381,23 @@ function renderMasterMapView() {
   if (!container) return;
 
   const st = window.MASTER_MAP_STATE;
+  const targetSubj = (st && st.subject && st.subject !== 'ALL') ? st.subject : '语文';
+
+  // 若当前科目宝典分片或对应学科题库分片尚未加载，按需拉取（单科仅 ~90-170KB）
+  if (window.ZxLoader && (!window.ZxLoader.isCompendiumSubjectLoaded(targetSubj) || !window.ZxLoader.isSubjectDataLoaded(targetSubj))) {
+    window.ZxLoader.renderLoadingCard('view-mastermap', `${targetSubj} · 提分宝典导图`);
+    window.ZxLoader.ensureMasterMapDeps(targetSubj)
+      .then(() => {
+        if (typeof STATE === 'undefined' || STATE.activeTab === 'mastermap') {
+          renderMasterMapView();
+        }
+      })
+      .catch(() => {
+        window.ZxLoader.renderRetryCard('view-mastermap', `${targetSubj} · 提分宝典导图`, () => renderMasterMapView());
+      });
+    return;
+  }
+
   const allSubjs = window.MASTER_COMPENDIUM_DATA || [];
   if (allSubjs.length === 0) {
     container.innerHTML = `<div style="padding:32px;text-align:center;">正在加载九科王牌提分宝典数据...</div>`;
@@ -407,9 +424,18 @@ function renderMasterMapView() {
   const inactiveSubjs = allSubjs.filter(s => !gradeCfg.active.includes(s.subject));
 
   const renderSubjBtn = (s, isTaught) => {
-    const sEnriched = getEnrichedSubjectCompendium(s.subject, curStage);
-    const sStat = computeSubjectStats(sEnriched);
     const isAct = s.subject === curSubjObj.subject;
+    let statBadgeText = '';
+    if (isAct) {
+      statBadgeText = `${stats.done}/${stats.total}`;
+    } else if (!s._stub && Array.isArray(s.pillars) && s.pillars.length > 0) {
+      const sEnriched = getEnrichedSubjectCompendium(s.subject, curStage);
+      const sStat = computeSubjectStats(sEnriched);
+      statBadgeText = `${sStat.done}/${sStat.total}`;
+    } else {
+      const semCnt = (s.countsBySem && s.countsBySem[curStage]) || (s.countsBySem && s.countsBySem['初一上']) || 0;
+      statBadgeText = semCnt > 0 ? `${semCnt}条` : '点击展开';
+    }
     const statusInfo = typeof getSubjectGradeStatus === 'function'
       ? getSubjectGradeStatus(s.subject, curStage)
       : { status: isTaught ? 'active' : 'not_started', tag: isTaught ? '在读' : (s.subject === '地理' ? '初二开课' : '初三开课') };
@@ -428,7 +454,7 @@ function renderMasterMapView() {
         <span class="mm-subj-icon">${s.icon}</span>
         <span class="mm-subj-name">${s.subject}</span>
         ${statusChip}
-        <span class="mm-subj-pct" style="${isAct ? 'background:rgba(255,255,255,0.24);color:#fff;' : ''}">${sStat.done}/${sStat.total}</span>
+        <span class="mm-subj-pct" style="${isAct ? 'background:rgba(255,255,255,0.24);color:#fff;' : ''}">${statBadgeText}</span>
       </button>
     `;
   };
@@ -559,7 +585,7 @@ function renderMasterMapView() {
                 <div onclick="if(typeof openPhotoModal==='function')openPhotoModal('${g.img}','${g.title.replace(/'/g, "\\'")}')"
                   style="min-width:190px;max-width:210px;background:#fff;border:1px solid #fcd34d;border-radius:10px;padding:6px;cursor:pointer;display:flex;align-items:center;gap:8px;box-shadow:0 2px 5px rgba(0,0,0,0.04);transition:transform 0.15s;"
                   title="点击放大检视手写原页">
-                  <img src="${g.img}" alt="${g.title}" style="width:46px;height:62px;object-fit:cover;border-radius:6px;border:1px solid #e2e8f0;flex-shrink:0;" />
+                  <img src="${g.img}" alt="${g.title}" loading="lazy" decoding="async" style="width:46px;height:62px;object-fit:cover;border-radius:6px;border:1px solid #e2e8f0;flex-shrink:0;" />
                   <div style="font-size:11.5px;line-height:1.35;color:#1e293b;font-weight:700;">
                     <div style="font-size:10px;color:#d97706;font-weight:900;margin-bottom:2px;">📘 ${g.source}</div>
                     <div style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;">${g.title.replace(/^《[^》]+》/, '')}</div>

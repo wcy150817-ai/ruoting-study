@@ -738,12 +738,41 @@
   // 主视图渲染
   window.renderPreviewCoachView = function () {
     syncRecordsFromServer();
+    if (window.__zxPendingPreviewRoute) {
+      const st = window.__zxPendingPreviewRoute;
+      if (st.sem) { PV_STATE.semester = st.sem; PV_STATE._manualSem = true; }
+      if (st.subj) PV_STATE.subject = st.subj;
+      if (st.kp) PV_STATE.selectedKpId = st.kp;
+      if (st.mode === 'quick' || st.mode === 'deep') PV_STATE.mode = st.mode;
+      window.__zxPendingPreviewRoute = null;
+    }
     const container = document.getElementById('view-preview');
     if (!container) return;
 
     const sel = ensureValidSelection();
     if (!sel) {
       container.innerHTML = `<div class="pv-empty">正在加载全科课程数据，请稍候…</div>`;
+      return;
+    }
+
+    // 若当前学科的课程详情/宝典/单元过关/精编攻略尚未加载完，按需分片补齐后自动渲染
+    const targetSubj = sel.kp ? sel.kp.subject : PV_STATE.subject;
+    if (window.ZxLoader && targetSubj && (
+      !window.ZxLoader.isSubjectDataLoaded(targetSubj) ||
+      !window.ZxLoader.isCompendiumSubjectLoaded(targetSubj) ||
+      !window.ZxLoader.isChecklistSubjectLoaded(targetSubj) ||
+      !window.PREVIEW_TIPS_CURATED
+    )) {
+      window.ZxLoader.renderLoadingCard('view-preview', `${targetSubj} · 科学预习舱`);
+      window.ZxLoader.ensurePreviewDeps(targetSubj)
+        .then(() => {
+          if (typeof STATE === 'undefined' || STATE.activeTab === 'preview') {
+            window.renderPreviewCoachView();
+          }
+        })
+        .catch(() => {
+          window.ZxLoader.renderRetryCard('view-preview', `${targetSubj} · 科学预习舱`, () => window.renderPreviewCoachView());
+        });
       return;
     }
 

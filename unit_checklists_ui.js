@@ -67,6 +67,14 @@
     } catch (e) {}
   }
   loadLocalStorageState();
+  if (window.__zxPendingUcRoute) {
+    const st = window.__zxPendingUcRoute;
+    if (st.sem) UC_STATE.semester = st.sem;
+    if (st.subj) UC_STATE.subject = st.subj;
+    if (st.list) UC_STATE.activeListId = st.list;
+    if (st.ch === 'words' || st.ch === 'sentences') UC_STATE.channel = st.ch;
+    window.__zxPendingUcRoute = null;
+  }
 
   function persistProgress() {
     try {
@@ -931,7 +939,26 @@
     const container = document.getElementById('view-unitcheck');
     if (!container) return;
 
+    const targetSubj = UC_STATE.subject || '英语';
+    if (window.ZxLoader && targetSubj !== 'ALL' && !window.ZxLoader.isChecklistSubjectLoaded(targetSubj)) {
+      window.ZxLoader.renderLoadingCard('view-unitcheck', `${targetSubj} · 单元词句过关`);
+      window.ZxLoader.ensureChecklistSubject(targetSubj)
+        .then(() => {
+          if (typeof STATE === 'undefined' || STATE.activeTab === 'unitcheck') {
+            renderUnitChecklistView();
+          }
+        })
+        .catch(() => {
+          window.ZxLoader.renderRetryCard('view-unitcheck', `${targetSubj} · 单元词句过关`, () => renderUnitChecklistView());
+        });
+      return;
+    }
+
     const allLists = getAllUnitChecklists();
+    const manifest = window.UNIT_CHECKLISTS_MANIFEST || null;
+    const totalAllUnits = manifest && manifest.total
+      ? Math.max(allLists.length, manifest.total + UC_STATE.customLists.filter(c => !allLists.some(b => b.isBuiltin && b.id === c.id)).length)
+      : allLists.length;
     const subjects = ['英语', '语文', '数学', '生物', '历史', '道法', '地理', '物理', '化学'];
     const semesters = ['初一上', '初一下', '初二上', '初二下', '初三上', '初三下', '初四上', '初四下'];
 
@@ -948,7 +975,7 @@
         <div class="uc-hero-left">
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
             <h1 class="uc-hero-title">📋 按单元词句过关抽查舱</h1>
-            <span class="badge" style="background:#eef2ff;color:#3730a3;font-weight:900;">已覆盖全库 ${allLists.length} 个单元</span>
+            <span class="badge" style="background:#eef2ff;color:#3730a3;font-weight:900;">已覆盖全库 ${totalAllUnits} 个单元</span>
           </div>
           <p class="uc-hero-sub">「🔤 单词单独过关」与「📝 重点句单独过关」双通道分离：独立听音拼写、字母/词块积木、逐字标红批改、单独打印 A4 默写纸</p>
         </div>
@@ -965,7 +992,9 @@
       <div class="uc-filter-row">
         <div class="uc-pill-group">
           ${subjects.map(s => {
-            const cnt = allLists.filter(x => x.subject === s).length;
+            const loadedCnt = allLists.filter(x => x.subject === s).length;
+            const manifestCnt = (manifest && manifest.bySubject && manifest.bySubject[s]) || 0;
+            const cnt = Math.max(loadedCnt, manifestCnt);
             return `<button class="uc-filter-pill ${UC_STATE.subject === s ? 'active' : ''}" onclick="window.ucSetSubject('${s}')">${s} <span class="uc-pill-cnt">${cnt}</span></button>`;
           }).join('')}
         </div>
@@ -1449,20 +1478,31 @@
     if (subjName) UC_STATE.subject = subjName;
     if (semCode && semCode !== 'ALL') UC_STATE.semester = semCode;
     if (channel === 'words' || channel === 'sentences') UC_STATE.channel = channel;
-    if (unitHint) {
-      const matched = getAllUnitChecklists().find(x =>
-        x.subject === UC_STATE.subject && (x.unit.includes(unitHint) || unitHint.includes(x.unit))
-      );
-      if (matched) UC_STATE.activeListId = matched.id;
+    const finishOpen = () => {
+      if (unitHint) {
+        const matched = getAllUnitChecklists().find(x =>
+          x.subject === UC_STATE.subject && (x.unit.includes(unitHint) || unitHint.includes(x.unit))
+        );
+        if (matched) UC_STATE.activeListId = matched.id;
+      }
+      UC_STATE.mode = 'study';
+      if (typeof switchTab === 'function') switchTab('unitcheck');
+      else renderUnitChecklistView();
+    };
+    if (window.ZxLoader && UC_STATE.subject && !window.ZxLoader.isChecklistSubjectLoaded(UC_STATE.subject)) {
+      window.ZxLoader.ensureChecklistSubject(UC_STATE.subject).then(finishOpen).catch(finishOpen);
+      return;
     }
-    UC_STATE.mode = 'study';
-    if (typeof switchTab === 'function') switchTab('unitcheck');
-    else renderUnitChecklistView();
+    finishOpen();
   };
 
   window.ucSetSubject = function (s) {
     UC_STATE.subject = s;
     UC_STATE.mode = 'study';
+    if (window.ZxLoader && s !== 'ALL' && !window.ZxLoader.isChecklistSubjectLoaded(s)) {
+      renderUnitChecklistView();
+      return;
+    }
     const match = getAllUnitChecklists().find(x => x.subject === s && (UC_STATE.semester === 'ALL' || x.semester === UC_STATE.semester));
     if (match) UC_STATE.activeListId = match.id;
     renderUnitChecklistView();

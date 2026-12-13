@@ -5,13 +5,13 @@
 // 3. 可添加题库管理中心 (单题录入 / 批量智能解析导入 / 题库检索 / 多模式打印导出 / 在线刷题)
 // =========================================================================
 
-window.ARCHETYPE_STATE = {
+window.ARCHETYPE_STATE = Object.assign({
   filterUnit: 'ALL',
   searchQuery: '',
   activeSopBanner: ''
-};
+}, window.ARCHETYPE_STATE || {});
 
-window.QBANK_STATE = {
+window.QBANK_STATE = Object.assign({
   sourceFilter: 'CUSTOM_FIRST', // 'CUSTOM_ONLY' | 'CUSTOM_FIRST' | 'ALL'
   subject: 'ALL',
   semester: 'ALL',
@@ -23,7 +23,7 @@ window.QBANK_STATE = {
   showAddDrawer: false,
   showBatchModal: false,
   prefill: null
-};
+}, window.QBANK_STATE || {});
 
 // =========================================================================
 // PART 1: 全页面通用导出与 A4 打印引擎 (支持系统所有页面一键打印/导出 Word/MD)

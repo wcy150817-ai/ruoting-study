@@ -4,10 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>智学空间 · 初中全科同步提分系统</title>
-  <link rel="stylesheet" href="https://s4.zstatic.net/ajax/libs/KaTeX/0.16.9/katex.min.css" crossorigin="anonymous" onerror="this.href='https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css'">
-  <script defer src="https://s4.zstatic.net/ajax/libs/KaTeX/0.16.9/katex.min.js" crossorigin="anonymous"></script>
-  <script defer src="https://s4.zstatic.net/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="https://s4.zstatic.net/ajax/libs/KaTeX/0.16.9/katex.min.css" media="print" onload="this.media='all'" crossorigin="anonymous" onerror="this.onerror=null;this.media='all';this.href='https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css'">
+  <noscript><link rel="stylesheet" href="https://s4.zstatic.net/ajax/libs/KaTeX/0.16.9/katex.min.css" crossorigin="anonymous"></noscript>
+  <script defer src="https://s4.zstatic.net/ajax/libs/KaTeX/0.16.9/katex.min.js" crossorigin="anonymous" onerror="var s=document.createElement('script');s.defer=true;s.src='https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js';document.head.appendChild(s);"></script>
+  <script defer src="https://s4.zstatic.net/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js" crossorigin="anonymous" onerror="var s=document.createElement('script');s.defer=true;s.src='https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js';document.head.appendChild(s);"></script>
+  <link rel="stylesheet" href="/styles.css?v=20261213_f253f3ed" />
+  <script>window.__ZX_BUILD_VER="20261213_f253f3ed";</script>
 </head>
 <body class="theme-huyisi">
   <!-- 顶部圆弧胶囊导航舱（桌面端一体悬浮胶囊，移动端超薄双层圆润岛屿） -->
@@ -185,21 +187,9 @@
   <!-- 全局轻提示 Toast -->
   <div id="toast" class="toast"></div>
 
-  <script src="/docx_exporter.js"></script>
-  <script src="/laminated_cards.js"></script>
-  <script src="/auth_client.js"></script>
-  <script src="/app.js"></script>
-  <script src="/phonics.js"></script>
-  <script src="/paper_generator.js"></script>
-  <script src="/archetype_qbank.js"></script>
-  <script src="/zibo54_unit_templates.js"></script>
-  <script src="/master_compendium_data.js"></script>
-  <script src="/master_compendium_ui.js"></script>
-  <script src="/unit_checklists_data.js"></script>
-  <script src="/unit_checklists_ui.js"></script>
-  <script src="/preview_tips_data.js"></script>
-  <script src="/preview_coach_ui.js"></script>
-  <script src="/wordflow_deck_data.js"></script>
-  <script src="/wordflow_ui.js"></script>
+  <!-- 首屏仅加载核心引擎；其余功能与学科数据包由 module_loader.js 按需分片拉取（内置 3 次弱网自动重试） -->
+  <script src="/module_loader.js?v=20261213_f253f3ed"></script>
+  <script src="/auth_client.js?v=20261213_f253f3ed"></script>
+  <script src="/app.js?v=20261213_f253f3ed"></script>
 </body>
 </html>

@@ -585,7 +585,7 @@ function renderMasterMapView() {
                 <div onclick="if(typeof openPhotoModal==='function')openPhotoModal('${g.img}','${g.title.replace(/'/g, "\\'")}')"
                   style="min-width:190px;max-width:210px;background:#fff;border:1px solid #fcd34d;border-radius:10px;padding:6px;cursor:pointer;display:flex;align-items:center;gap:8px;box-shadow:0 2px 5px rgba(0,0,0,0.04);transition:transform 0.15s;"
                   title="点击放大检视手写原页">
-                  <img src="${g.img}" alt="${g.title}" loading="lazy" decoding="async" style="width:46px;height:62px;object-fit:cover;border-radius:6px;border:1px solid #e2e8f0;flex-shrink:0;" />
+                  <img src="${String(g.img || '').replace('/assets/top_notes/', '/assets/top_notes/thumbs/')}" onerror="if(this.src.indexOf('/thumbs/')!==-1)this.src='${g.img}'" alt="${g.title}" loading="lazy" decoding="async" style="width:46px;height:62px;object-fit:cover;border-radius:6px;border:1px solid #e2e8f0;flex-shrink:0;" />
                   <div style="font-size:11.5px;line-height:1.35;color:#1e293b;font-weight:700;">
                     <div style="font-size:10px;color:#d97706;font-weight:900;margin-bottom:2px;">📘 ${g.source}</div>
                     <div style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;">${g.title.replace(/^《[^》]+》/, '')}</div>

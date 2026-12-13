@@ -59,7 +59,7 @@
 
   const PV_STATE = {
     semester: (typeof SAVED_DEFAULT_SEMESTER !== 'undefined' ? SAVED_DEFAULT_SEMESTER : '初一上'),
-    subject: '数学',
+    subject: (typeof STATE !== 'undefined' && STATE.homeSelectedSubject) ? STATE.homeSelectedSubject : '数学',
     selectedKpId: '',
     mode: 'quick', // 'quick' (平日15分钟微预习) | 'deep' (周末/寒暑假深度预习)
     records: {},

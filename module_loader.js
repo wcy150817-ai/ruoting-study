@@ -170,17 +170,17 @@
     return p;
   }
 
-  // 模块脚本依赖表（按严格执行顺序排列）
+  // 模块脚本依赖表（去掉无关导出/塑封卡串行依赖，切 Tab 仅拉取本页必需单脚本，消除串行瀑布流）
   const MODULE_SCRIPTS = {
     docx: ['/docx_exporter.js'],
     phonics: ['/phonics.js'],
-    paper: ['/docx_exporter.js', '/paper_generator.js'],
-    laminated: ['/docx_exporter.js', '/laminated_cards.js'],
-    archetype: ['/docx_exporter.js', '/archetype_qbank.js', '/zibo54_unit_templates.js'],
-    qbank: ['/docx_exporter.js', '/archetype_qbank.js', '/zibo54_unit_templates.js'],
-    mastermap: ['/docx_exporter.js', '/laminated_cards.js', '/master_compendium_ui.js'],
-    unitcheck: ['/docx_exporter.js', '/laminated_cards.js', '/unit_checklists_ui.js'],
-    preview: ['/docx_exporter.js', '/preview_coach_ui.js'],
+    paper: ['/paper_generator.js'],
+    laminated: ['/laminated_cards.js'],
+    archetype: ['/archetype_qbank.js', '/zibo54_unit_templates.js'],
+    qbank: ['/archetype_qbank.js', '/zibo54_unit_templates.js'],
+    mastermap: ['/master_compendium_ui.js'],
+    unitcheck: ['/unit_checklists_ui.js'],
+    preview: ['/preview_coach_ui.js'],
     wordflow: ['/wordflow_ui.js']
   };
 
@@ -331,17 +331,22 @@
 
   async function ensureCompendiumSubject(subjName) {
     const target = isKnownSubject(subjName) ? subjName : '语文';
-    await ensureCompendiumManifest();
-    if (isCompendiumSubjectLoaded(target)) return true;
+    if (compendiumManifestLoaded && isCompendiumSubjectLoaded(target)) return true;
     const slug = SUBJECT_SLUGS[target];
     try {
-      const fullSubj = await fetchJson(`/data_chunks/compendium_${slug}.json`);
-      const arr = Array.isArray(window.MASTER_COMPENDIUM_DATA) ? window.MASTER_COMPENDIUM_DATA : [];
-      const idx = arr.findIndex(x => x && x.subject === target);
-      if (idx >= 0) arr[idx] = fullSubj;
-      else arr.push(fullSubj);
-      window.MASTER_COMPENDIUM_DATA = arr;
-      loadedCompendiumSubjects.add(target);
+      // 并行拉取 manifest + 目标学科分片（省去 1 次海外串行 RTT！）
+      const [, fullSubj] = await Promise.all([
+        ensureCompendiumManifest(),
+        isCompendiumSubjectLoaded(target) ? Promise.resolve(null) : fetchJson(`/data_chunks/compendium_${slug}.json`)
+      ]);
+      if (fullSubj) {
+        const arr = Array.isArray(window.MASTER_COMPENDIUM_DATA) ? window.MASTER_COMPENDIUM_DATA : [];
+        const idx = arr.findIndex(x => x && x.subject === target);
+        if (idx >= 0) arr[idx] = fullSubj;
+        else arr.push(fullSubj);
+        window.MASTER_COMPENDIUM_DATA = arr;
+        loadedCompendiumSubjects.add(target);
+      }
       return true;
     } catch (err) {
       if (err && err.status === 404) {
@@ -391,24 +396,30 @@
   }
 
   async function ensureChecklistSubject(subjName) {
-    await ensureChecklistManifest();
     if (subjName === 'ALL') {
+      await ensureChecklistManifest();
       const missing = ALL_SUBJECTS.filter(s => !loadedChecklistSubjects.has(s));
       await Promise.all(missing.map(s => ensureChecklistSubject(s)));
       return true;
     }
     const target = isKnownSubject(subjName) ? subjName : '英语';
-    if (isChecklistSubjectLoaded(target)) return true;
+    if (checklistManifestLoaded && isChecklistSubjectLoaded(target)) return true;
     const slug = SUBJECT_SLUGS[target];
     try {
-      const units = await fetchJson(`/data_chunks/checklists_${slug}.json`);
-      const existing = Array.isArray(window.UNIT_CHECKLISTS_BUILTIN) ? window.UNIT_CHECKLISTS_BUILTIN : [];
-      const byId = new Map(existing.map(x => [x.id, x]));
-      for (const u of (Array.isArray(units) ? units : [])) {
-        if (u && u.id) byId.set(u.id, u);
+      // 并行拉取 manifest + 目标学科单元分片（省去 1 次串行 RTT！）
+      const [, units] = await Promise.all([
+        ensureChecklistManifest(),
+        isChecklistSubjectLoaded(target) ? Promise.resolve(null) : fetchJson(`/data_chunks/checklists_${slug}.json`)
+      ]);
+      if (Array.isArray(units)) {
+        const existing = Array.isArray(window.UNIT_CHECKLISTS_BUILTIN) ? window.UNIT_CHECKLISTS_BUILTIN : [];
+        const byId = new Map(existing.map(x => [x.id, x]));
+        for (const u of units) {
+          if (u && u.id) byId.set(u.id, u);
+        }
+        window.UNIT_CHECKLISTS_BUILTIN = Array.from(byId.values());
+        loadedChecklistSubjects.add(target);
       }
-      window.UNIT_CHECKLISTS_BUILTIN = Array.from(byId.values());
-      loadedChecklistSubjects.add(target);
       return true;
     } catch (err) {
       if (err && err.status === 404) {
@@ -576,7 +587,22 @@
   });
   installLazyStub('openUnitChecklistForSubject', 'unitcheck', (subj) => ensureUnitCheckDeps(subj));
   installLazyStub('printCurrentActivePage', 'archetype');
-  installLazyStub('speakPhonicsEnglish', 'phonics');
+
+  // 100% 同步英文清晰真人发音入口（绝不因异步下载 phonics.js 而丢失 iPad Safari / 安卓 X5 手势授权！）
+  if (typeof window.speakPhonicsEnglish !== 'function') {
+    window.speakPhonicsEnglish = function (text, label, forceVoice, forceRate) {
+      const clean = String(text || '').trim();
+      if (!clean) return;
+      const accent = (forceVoice && String(forceVoice).indexOf('en-GB') === 0) ? 'en-GB' : 'en-US';
+      const slow = Boolean(forceRate && String(forceRate).indexOf('-') === 0);
+      if (typeof window.showToast === 'function') {
+        window.showToast(`${accent === 'en-GB' ? '🇬🇧 英音' : '🇺🇸 美音'}：${label || clean}`);
+      }
+      if (typeof window.speakEnglishViaDictOrBrowser === 'function') {
+        window.speakEnglishViaDictOrBrowser(clean, accent, slow);
+      }
+    };
+  }
 
   // LaminatedCardStudio 普通对象桩（零 Proxy 依赖，兼容低版本 X5 与老版 Safari）
   if (!window.LaminatedCardStudio) {
@@ -613,6 +639,60 @@
     };
   }
 
+  // 空闲后台无感预热队列：首屏渲染完毕后再分批轻度预热常用 Tab，实现“首屏轻量秒开 + 后续切页 0ms 零卡顿”
+  let _warmupStarted = false;
+  function startIdleWarmup(defaultSubj) {
+    if (_warmupStarted) return;
+    _warmupStarted = true;
+    const sched = (fn, delayMs) => {
+      setTimeout(() => {
+        if (typeof window.requestIdleCallback === 'function') {
+          window.requestIdleCallback(() => fn(), { timeout: 1500 });
+        } else {
+          fn();
+        }
+      }, delayMs);
+    };
+    const safe = (p) => Promise.resolve(p).catch(() => {});
+    const primary = isKnownSubject(defaultSubj) ? defaultSubj : '数学';
+    // 第 1 批（400ms）：当前主力科 + 导出库 + 刷词（高频入口）
+    sched(() => {
+      Promise.all([
+        safe(ensureSubjectData(primary)),
+        safe(ensureModule('docx')),
+        safe(ensureModule('wordflow'))
+      ]).then(() => safe(ensureWordFlowDeck()));
+    }, 400);
+    // 第 2 批（1300ms）：单元过关（英语）+ 预习攻略 + 题型解法矩阵
+    sched(() => {
+      Promise.all([
+        safe(ensureModule('unitcheck')),
+        safe(ensureChecklistSubject('英语')),
+        safe(ensureModule('preview')),
+        safe(ensurePreviewTips())
+      ]);
+    }, 1300);
+    // 第 3 批（2400ms）：宝典导图框架 + 常用在读学科（语文/英语/历史/生物/道法）
+    sched(() => {
+      Promise.all([
+        safe(ensureModule('mastermap')),
+        safe(ensureCompendiumManifest()),
+        safe(ensureModule('archetype')),
+        safe(ensureSubjectData('英语')),
+        safe(ensureSubjectData('语文'))
+      ]).then(() => {
+        sched(() => {
+          Promise.all([
+            safe(ensureSubjectData('历史')),
+            safe(ensureSubjectData('生物')),
+            safe(ensureSubjectData('道法')),
+            safe(ensureModule('laminated'))
+          ]);
+        }, 900);
+      });
+    }, 2400);
+  }
+
   window.ZxLoader = {
     SUBJECT_SLUGS,
     ALL_SUBJECTS,
@@ -639,6 +719,7 @@
     renderLoadingCard,
     renderRetryCard,
     callAfterModule,
+    startIdleWarmup,
     markDataIndexLoaded: () => { dataIndexLoaded = true; },
     isDataIndexLoaded: () => dataIndexLoaded
   };

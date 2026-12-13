@@ -73,11 +73,7 @@ function speakPhonicsEnglish(text, label = '', forceVoice = null, forceRate = nu
   const hasChinese = /[\u4e00-\u9fa5]/.test(clean);
   const voice = forceVoice || (hasChinese ? 'zh-CN-XiaoyiNeural' : ph.voice);
   const rate = forceRate || (ph.slowMode ? '-22%' : '+0%');
-
-  const url = `/api/tts?voice=${encodeURIComponent(voice)}&rate=${encodeURIComponent(rate)}&text=${encodeURIComponent(clean)}`;
-  const audio = new Audio(url);
-  audio.preload = 'auto';
-  _phonicsAudio = audio;
+  const accent = voice.startsWith('en-GB') ? 'en-GB' : 'en-US';
 
   const voiceBadge = voice.startsWith('en-GB')
     ? '🇬🇧 英音外教'
@@ -89,8 +85,20 @@ function speakPhonicsEnglish(text, label = '', forceVoice = null, forceRate = nu
     showToast(`${voiceBadge}${ph.slowMode ? ' (🐢慢速)' : ''}：${label || clean}`);
   }
 
+  // 云端静态部署环境无本地 /api/tts 服务：在用户点击同步调用栈内直接播放有道真人清晰原音，绝不走 404 异步回退以免丢失 iPad/安卓手势授权！
+  const host = (typeof window !== 'undefined' && window.location && window.location.hostname) || '';
+  const isCloudStatic = Boolean(host && host !== 'localhost' && host !== '127.0.0.1');
+  if (isCloudStatic && typeof window.speakEnglishViaDictOrBrowser === 'function') {
+    window.speakEnglishViaDictOrBrowser(clean, accent, Boolean(ph.slowMode));
+    return;
+  }
+
+  const url = `/api/tts?voice=${encodeURIComponent(voice)}&rate=${encodeURIComponent(rate)}&text=${encodeURIComponent(clean)}`;
+  const audio = new Audio(url);
+  audio.preload = 'auto';
+  _phonicsAudio = audio;
+
   audio.onerror = () => {
-    const accent = voice.startsWith('en-GB') ? 'en-GB' : 'en-US';
     if (typeof window.speakEnglishViaDictOrBrowser === 'function') {
       window.speakEnglishViaDictOrBrowser(clean, accent, Boolean(ph.slowMode));
       return;

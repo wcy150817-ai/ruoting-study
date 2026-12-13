@@ -701,7 +701,7 @@
 
   async function initAuth() {
     renderAuthAnchor();
-    let loggedInRestored = false;
+    let loggedInChangedLocal = false;
     try {
       let ctrl = null;
       try { if (typeof AbortController === 'function') ctrl = new AbortController(); } catch (_) {}
@@ -713,8 +713,10 @@
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.ok && data.user) {
         window.AUTH_STATE.user = data.user;
+        const beforeSnap = JSON.stringify(collectLocalSnapshot());
         await pullStateFromCloud(data.user.grade);
-        loggedInRestored = true;
+        const afterSnap = JSON.stringify(collectLocalSnapshot());
+        loggedInChangedLocal = (beforeSnap !== afterSnap);
         if (typeof window.__zxReloadPreviewFromLocal === 'function') window.__zxReloadPreviewFromLocal();
         if (typeof window.__zxReloadUcFromLocal === 'function') window.__zxReloadUcFromLocal();
         if (typeof window.__zxReloadWordFlowFromLocal === 'function') window.__zxReloadWordFlowFromLocal();
@@ -722,8 +724,8 @@
     } catch (_) {}
     window.AUTH_STATE.initialized = true;
     renderAuthAnchor();
-    // 若首页已并行首屏渲染完，而云端登录态刚拉回最新进度，则立刻无感叠合并刷新视图（零网络重拉）
-    if (loggedInRestored && window.STATE && window.STATE.data) {
+    // 仅当云端进度确实有新变化时才刷新界面，避免已同步状态下 1.5 秒后突兀整页重绘！
+    if (loggedInChangedLocal && window.STATE && window.STATE.data) {
       await refreshAppViewsAfterAccountChange();
     }
     return window.AUTH_STATE.user;

@@ -3171,19 +3171,20 @@ window.speakEnglishViaDictOrBrowser = function (cleanText, accent = 'en-US', slo
     }
   };
 
-  // 纯英文单词或短语（<=8词、<=80字符）：优先使用有道词典真人标准美音/英音，彻底告别机械合成音
-  const wordCount = txt.split(/\s+/).filter(Boolean).length;
-  if (!hasChinese && wordCount <= 8 && txt.length <= 80) {
+  // 纯英文单词、短语或课文例句（<=260字符）：优先使用有道词典真人标准美音/英音，彻底告别机械合成音
+  if (!hasChinese && txt.length <= 260) {
     try {
-      if (_dictOnlineAudio) {
-        try { _dictOnlineAudio.pause(); } catch (e) {}
-        _dictOnlineAudio = null;
+      if (!_dictOnlineAudio) {
+        _dictOnlineAudio = new Audio();
+        _dictOnlineAudio.preload = 'auto';
       }
+      const audio = _dictOnlineAudio;
+      audio.onplaying = null;
+      audio.onended = null;
+      audio.onerror = null;
+      try { audio.pause(); } catch (e) {}
       const dictType = accent === 'en-GB' ? 1 : 2; // 1=英音, 2=美音
       const dictUrl = `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(txt)}&type=${dictType}`;
-      const audio = new Audio(dictUrl);
-      audio.playbackRate = slowMode ? 0.80 : 1.0;
-      _dictOnlineAudio = audio;
       let settled = false;
       const fallbackTimer = setTimeout(() => {
         if (!settled) {
@@ -3191,7 +3192,7 @@ window.speakEnglishViaDictOrBrowser = function (cleanText, accent = 'en-US', slo
           try { audio.pause(); } catch (e) {}
           speakByBrowser();
         }
-      }, 2800);
+      }, 3500);
       audio.onplaying = () => { clearTimeout(fallbackTimer); };
       audio.onended = () => {
         clearTimeout(fallbackTimer);
@@ -3207,13 +3208,18 @@ window.speakEnglishViaDictOrBrowser = function (cleanText, accent = 'en-US', slo
           speakByBrowser();
         }
       };
-      audio.play().catch(() => {
-        clearTimeout(fallbackTimer);
-        if (!settled) {
-          settled = true;
-          speakByBrowser();
-        }
-      });
+      audio.src = dictUrl;
+      audio.playbackRate = slowMode ? 0.80 : 1.0;
+      const playP = audio.play();
+      if (playP && typeof playP.catch === 'function') {
+        playP.catch(() => {
+          clearTimeout(fallbackTimer);
+          if (!settled) {
+            settled = true;
+            speakByBrowser();
+          }
+        });
+      }
       return;
     } catch (e) {}
   }
@@ -3963,9 +3969,10 @@ function drillSelectSubject(subjName) {
   STATE.drillLevel = 'CHAPTER';
   if (window.ZxLoader && !window.ZxLoader.isSubjectDataLoaded(subjName)) {
     window.ZxLoader.ensureSubjectData(subjName).then(() => {
-      if (STATE.activeTab === 'macro' && STATE.homeSelectedSubject === subjName) {
-        renderMacroView();
-      }
+      // 仅当当前视图需要完整题干/讲义字段时才补刷，避免卡片网格无意义二次重绘抖动
+      const needRe = STATE.activeTab === 'macro' && STATE.homeSelectedSubject === subjName &&
+        (STATE.drillLevel === 'POINTS' || ['SPECIAL', 'ARCHETYPE', 'PAPER_GEN'].includes(STATE.subjectVisualMode));
+      if (needRe) renderMacroView();
     }).catch(() => {});
   }
   renderMacroView();
@@ -9114,11 +9121,9 @@ async function bootZhixueApp() {
   } else {
     window.refreshActiveTabView();
   }
-  // 首页就绪后静默预热默认选中科目（约 50KB gzip），点击即秒开
-  if (window.ZxLoader && STATE.activeTab === 'macro' && STATE.homeSelectedSubject) {
-    setTimeout(() => {
-      window.ZxLoader.ensureSubjectData(STATE.homeSelectedSubject).catch(() => {});
-    }, 300);
+  // 首页就绪后启动空闲后台无感预热，保证后续点击刷词/单元过关/预习/宝典 0ms 秒切
+  if (window.ZxLoader && typeof window.ZxLoader.startIdleWarmup === 'function') {
+    window.ZxLoader.startIdleWarmup(STATE.homeSelectedSubject || '数学');
   }
 }
 

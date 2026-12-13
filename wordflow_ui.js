@@ -479,18 +479,23 @@
           utt._wfToken = token;
           utt.lang = lang;
           utt.rate = rate;
-          const voices = window.speechSynthesis.getVoices() || [];
-          if (isZh) {
-            const picked = voices.find(v => /zh[-_]?CN/i.test(v.lang) && /Tingting|Ting-Ting|Xiaoxiao|Yunxi|Google|Sinji|Meijia|Lili/i.test(v.name))
-              || voices.find(v => /zh[-_]?CN/i.test(v.lang))
-              || voices.find(v => /^zh/i.test(v.lang));
+          if (typeof window.pickBestSpeechVoice === 'function') {
+            const picked = window.pickBestSpeechVoice(lang);
             try { if (picked) utt.voice = picked; } catch (_) {}
           } else {
-            const prefix = lang === 'en-US' ? 'en-US' : 'en-GB';
-            const picked = voices.find(v => v.lang === prefix && /Daniel|Serena|Samantha|Alex|Karen|Google|Microsoft/i.test(v.name))
-              || voices.find(v => v.lang && v.lang.startsWith(prefix))
-              || voices.find(v => v.lang && v.lang.startsWith('en'));
-            try { if (picked) utt.voice = picked; } catch (_) {}
+            const voices = window.speechSynthesis.getVoices() || [];
+            if (isZh) {
+              const picked = voices.find(v => /zh[-_]?CN/i.test(v.lang) && /Tingting|Ting-Ting|Xiaoxiao|Yunxi|Google|Sinji|Meijia|Lili/i.test(v.name))
+                || voices.find(v => /zh[-_]?CN/i.test(v.lang))
+                || voices.find(v => /^zh/i.test(v.lang));
+              try { if (picked) utt.voice = picked; } catch (_) {}
+            } else {
+              const prefix = lang === 'en-US' ? 'en-US' : 'en-GB';
+              const picked = voices.find(v => v.lang === prefix && /Daniel|Serena|Samantha|Alex|Karen|Google|Microsoft/i.test(v.name))
+                || voices.find(v => v.lang && v.lang.startsWith(prefix))
+                || voices.find(v => v.lang && v.lang.startsWith('en'));
+              try { if (picked) utt.voice = picked; } catch (_) {}
+            }
           }
           let hasStarted = false;
           utt.onstart = () => { hasStarted = true; };
@@ -570,7 +575,7 @@
           if (_enFallbackTimer) { clearTimeout(_enFallbackTimer); _enFallbackTimer = null; }
           if (countAsFail) {
             _youdaoFailStreak++;
-            if (_youdaoFailStreak >= 3) _youdaoCoolUntil = Date.now() + 45000;
+            if (_youdaoFailStreak >= 5) _youdaoCoolUntil = Date.now() + 15000;
           }
           try {
             el.onplaying = el.ontimeupdate = el.onerror = el.onended = null;
@@ -592,7 +597,7 @@
         el.ontimeupdate = () => { if (el.currentTime > 0) markStarted(); };
         el.onended = finish;
         el.onerror = () => doFallback(true);
-        _enFallbackTimer = setTimeout(() => doFallback(true), 1350);
+        _enFallbackTimer = setTimeout(() => doFallback(true), 2400);
         el.src = url;
         const p = el.play();
         if (p && typeof p.catch === 'function') {

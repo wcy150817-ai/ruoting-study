@@ -514,9 +514,9 @@ function renderMasterMapView() {
     const groups = p.groups.map((g, gIdx) => {
       const items = g.items.filter(it => matchesMasterFilter(it, p.key, curSubjObj.subject));
       visibleCount += items.length;
-      return { ...g, gIdx, items };
+      return Object.assign({}, g, { gIdx, items });
     }).filter(g => g.items.length > 0);
-    return { ...p, groups };
+    return Object.assign({}, p, { groups });
   }).filter(p => p.groups.length > 0);
 
   // 渲染核心内容区：模式A（互动知识导图树） vs 模式B（1101视频同款双栏红字讲义）
@@ -886,9 +886,9 @@ function printCurrentMasterCompendium(asClozeSheet) {
   const filteredPillars = curSubjObj.pillars.map(p => {
     const groups = p.groups.map((g, gIdx) => {
       const items = g.items.filter(it => matchesMasterFilter(it, p.key, curSubjObj.subject));
-      return { ...g, gIdx, items };
+      return Object.assign({}, g, { gIdx, items });
     }).filter(g => g.items.length > 0);
-    return { ...p, groups };
+    return Object.assign({}, p, { groups });
   }).filter(p => p.groups.length > 0);
 
   const sheetHtml = renderVideoStyleTwoColSheet(curSubjObj, filteredPillars);

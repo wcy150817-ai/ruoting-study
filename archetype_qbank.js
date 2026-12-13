@@ -868,8 +868,7 @@ function launchArchetypeTargetedDrill(kpId, archetypeIndex) {
     }
   }
 
-  const queue = selectedItems.map((qi, idx) => ({
-    ...kp,
+  const queue = selectedItems.map((qi, idx) => Object.assign({}, kp, {
     _subQIndex: idx,
     _subQuizItem: {
       type: qi.type === 'TF' ? 'TF' : 'CHOICE',
@@ -906,8 +905,7 @@ function launchUnitArchetypeDrill(chapName) {
     const model = buildArchetypesForKnowledgePoint(kp, curSubj);
     (kp.quizItems || []).slice(0, 3).forEach((qi, idx) => {
       const arch = model.archetypes[idx % model.archetypes.length];
-      queue.push({
-        ...kp,
+      queue.push(Object.assign({}, kp, {
         _subQIndex: idx,
         _subQuizItem: {
           type: qi.type === 'TF' ? 'TF' : 'CHOICE',
@@ -917,7 +915,7 @@ function launchUnitArchetypeDrill(chapName) {
           tfCorrect: qi.tfCorrect !== undefined ? qi.tfCorrect : true,
           explanation: `【${arch.badge}】${arch.sopSteps.join(' ➔ ')} | ${qi.explanation || ''}`
         }
-      });
+      }));
     });
   });
 
@@ -973,7 +971,7 @@ function getAllUnifiedQuestions() {
       options: Array.isArray(cq.options) ? cq.options : [],
       correctIdx: typeof cq.correctIdx === 'number' ? cq.correctIdx : 0,
       tfCorrect: cq.tfCorrect !== undefined ? Boolean(cq.tfCorrect) : true,
-      answer: formatAnswerFromRawItem({ ...cq, type: normType }),
+      answer: formatAnswerFromRawItem(Object.assign({}, cq, { type: normType })),
       solutionSteps: cq.solutionSteps || '',
       explanation: cq.explanation || '',
       createdAt: cq.createdAt || ''
@@ -1003,7 +1001,7 @@ function getAllUnifiedQuestions() {
           options: Array.isArray(qi.options) ? qi.options : [],
           correctIdx: typeof qi.correctIdx === 'number' ? qi.correctIdx : 0,
           tfCorrect: qi.tfCorrect !== undefined ? Boolean(qi.tfCorrect) : true,
-          answer: formatAnswerFromRawItem({ ...qi, type: normType }),
+          answer: formatAnswerFromRawItem(Object.assign({}, qi, { type: normType })),
           solutionSteps: qi.solutionSteps || archType.steps.join('\n'),
           explanation: qi.explanation || kp.mnemonic || ''
         });
@@ -1526,8 +1524,7 @@ function practiceFilteredQBankOnline() {
   const fallbackKp = (STATE.data && STATE.data.knowledgePoints && STATE.data.knowledgePoints[0]) || { id: 'KP_CUSTOM', subject: '数学', semester: '初一上', chapter: '综合', corePoint: '精选扩充题' };
   const queue = all.slice(0, 12).map((item, idx) => {
     const baseKp = item.kpRef || STATE.data.knowledgePoints.find(k => k.subject === item.subject && k.corePoint === item.pointTitle) || fallbackKp;
-    return {
-      ...baseKp,
+    return Object.assign({}, baseKp, {
       corePoint: item.pointTitle || baseKp.corePoint,
       _subQIndex: idx,
       _subQuizItem: {
@@ -1538,7 +1535,7 @@ function practiceFilteredQBankOnline() {
         tfCorrect: item.tfCorrect !== undefined ? item.tfCorrect : true,
         explanation: `${item.solutionSteps ? '【固定步骤 SOP】' + item.solutionSteps + ' | ' : ''}${item.explanation || ''}`
       }
-    };
+    });
   });
 
   openQuizQueueWithSopBanner(

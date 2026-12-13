@@ -248,8 +248,9 @@
     const semObj = kp.semester === '初一上' ? sObj : (sObj.semesters && sObj.semesters[kp.semester]);
     if (!semObj || !Array.isArray(semObj.pillars)) return [];
 
-    const kpChap = parseChapNumLocal(kp.chapter) ?? parseChapNumLocal(kp.corePoint);
-    const kpSec = parseSecRangeLocal(kp.corePoint) ?? parseSecRangeLocal(kp.id);
+    const firstNonNull = (a, b, c) => (a !== null && a !== undefined ? a : (b !== null && b !== undefined ? b : c));
+    const kpChap = firstNonNull(parseChapNumLocal(kp.chapter), parseChapNumLocal(kp.corePoint), null);
+    const kpSec = firstNonNull(parseSecRangeLocal(kp.corePoint), parseSecRangeLocal(kp.id), null);
     const coreTitle = String(kp.corePoint || '')
       .replace(/^(?:第[一二三四五六七八九十\d]+[节课章单元]|\d+\*?)\s*/, '')
       .replace(/[（(][^）)]*[）)]/g, '')
@@ -277,11 +278,11 @@
         for (const it of (g.items || [])) {
           const hdr = `${g.groupTitle || ''} ${it.title || ''} ${it.tag || ''}`;
           const txt = String(it.text || '');
-          const itChap = parseChapNumLocal(it.title) ?? parseChapNumLocal(it.tag) ?? parseChapNumLocal(g.groupTitle);
+          const itChap = firstNonNull(parseChapNumLocal(it.title), parseChapNumLocal(it.tag), parseChapNumLocal(g.groupTitle));
           if (kpChap !== null && itChap !== null && kpChap !== itChap) continue;
 
           // 若卡片明确标注了“第X节/第X课”，而本课明确是另一节/另一课，则精准排除（避免第2~3节混入第1节）
-          const itSec = parseSecRangeLocal(it.title) ?? parseSecRangeLocal(it.tag);
+          const itSec = firstNonNull(parseSecRangeLocal(it.title), parseSecRangeLocal(it.tag), null);
           if (kpSec && itSec && (kpSec[1] < itSec[0] || kpSec[0] > itSec[1])) continue;
 
           let sc = 0;
@@ -448,7 +449,8 @@
     if (!builtin.length) return null;
     const samePool = builtin.filter(u => u.subject === kp.subject && u.semester === kp.semester);
     if (!samePool.length) return null;
-    const kpChap = parseChapNumLocal(kp.chapter) ?? parseChapNumLocal(kp.id);
+    const _chA = parseChapNumLocal(kp.chapter);
+    const kpChap = (_chA !== null && _chA !== undefined) ? _chA : parseChapNumLocal(kp.id);
     const chRaw = String(kp.chapter || kp.id || '').toLowerCase();
     const unitMatch = chRaw.match(/(bridging\s*unit\s*\d+|unit\s*\d+)/i);
     if (unitMatch) {
@@ -716,13 +718,12 @@
       if (!rec || !Array.isArray(rec.doubts) || !rec.doubts.length) continue;
       const kp = kpMap.get(kpId);
       rec.doubts.forEach(d => {
-        result.push({
+        result.push(Object.assign({
           kpId,
           subject: kp ? kp.subject : '其他',
           semester: kp ? kp.semester : '',
-          corePoint: kp ? kp.corePoint : kpId,
-          ...d
-        });
+          corePoint: kp ? kp.corePoint : kpId
+        }, d));
       });
     }
     return result.sort((a, b) => Number(!!a.resolved) - Number(!!b.resolved) || (b.ts || 0) - (a.ts || 0));

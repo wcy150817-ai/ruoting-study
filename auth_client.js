@@ -703,12 +703,12 @@
     renderAuthAnchor();
     let loggedInRestored = false;
     try {
-      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-      const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
-      const res = await fetch('/api/auth?action=me', {
-        credentials: 'same-origin',
-        signal: ctrl ? ctrl.signal : undefined
-      });
+      let ctrl = null;
+      try { if (typeof AbortController === 'function') ctrl = new AbortController(); } catch (_) {}
+      const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, 5000) : null;
+      const authFetchOpts = { credentials: 'same-origin' };
+      if (ctrl && ctrl.signal) authFetchOpts.signal = ctrl.signal;
+      const res = await fetch('/api/auth?action=me', authFetchOpts);
       if (timer) clearTimeout(timer);
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.ok && data.user) {

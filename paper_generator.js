@@ -785,10 +785,10 @@ function renderSubjectPaperGeneratorHtml(curSubjName, curSem) {
 
     let detailQIdx = 0;
     const allDetailsHtml = [
-      ...paper.choices.map(it => ({ ...it, _kind: 'CHOICE' })),
-      ...paper.tfs.map(it => ({ ...it, _kind: 'TF' })),
-      ...paper.mains.map(it => ({ ...it, _kind: 'MAIN' })),
-      ...paper.variants.map(it => ({ ...it, _kind: 'VARIANT' }))
+      ...paper.choices.map(it => Object.assign({}, it, { _kind: 'CHOICE' })),
+      ...paper.tfs.map(it => Object.assign({}, it, { _kind: 'TF' })),
+      ...paper.mains.map(it => Object.assign({}, it, { _kind: 'MAIN' })),
+      ...paper.variants.map(it => Object.assign({}, it, { _kind: 'VARIANT' }))
     ].map(item => {
       detailQIdx += 1;
       const isRealExamWeak = (item.kp && (item.kp.status || '').includes('未掌握'));
@@ -1384,10 +1384,10 @@ function buildPaperMarkdownText(paper) {
 
   let ansNum = 0;
   const allItems = [
-    ...paper.choices.map(it => ({ ...it, _kind: 'CHOICE' })),
-    ...paper.tfs.map(it => ({ ...it, _kind: 'TF' })),
-    ...paper.mains.map(it => ({ ...it, _kind: 'MAIN' })),
-    ...paper.variants.map(it => ({ ...it, _kind: 'VARIANT' }))
+    ...paper.choices.map(it => Object.assign({}, it, { _kind: 'CHOICE' })),
+    ...paper.tfs.map(it => Object.assign({}, it, { _kind: 'TF' })),
+    ...paper.mains.map(it => Object.assign({}, it, { _kind: 'MAIN' })),
+    ...paper.variants.map(it => Object.assign({}, it, { _kind: 'VARIANT' }))
   ];
 
   allItems.forEach(item => {
@@ -1459,8 +1459,7 @@ function startOnlineQuizFromPaper() {
   const queue = [];
   paper.choices.forEach((c, idx) => {
     if (c.kp) {
-      queue.push({
-        ...c.kp,
+      queue.push(Object.assign({}, c.kp, {
         _subQIndex: idx,
         _subQuizItem: {
           type: 'CHOICE',
@@ -1469,13 +1468,12 @@ function startOnlineQuizFromPaper() {
           correctIdx: c.correctIdx,
           explanation: c.explanation
         }
-      });
+      }));
     }
   });
   paper.tfs.forEach((t, idx) => {
     if (t.kp) {
-      queue.push({
-        ...t.kp,
+      queue.push(Object.assign({}, t.kp, {
         _subQIndex: 100 + idx,
         _subQuizItem: {
           type: 'TF',
@@ -1483,7 +1481,7 @@ function startOnlineQuizFromPaper() {
           tfCorrect: t.tfCorrect,
           explanation: t.explanation
         }
-      });
+      }));
     }
   });
   if (queue.length === 0) {

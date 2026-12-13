@@ -193,9 +193,12 @@
   // 把含 LaTeX/Markdown 的文本转为干净易读的 Word 文本（支持嵌套分式、根号、上下标、理化公式与常用符号）
   function cleanMathForWord(str) {
     let s = String(str == null ? '' : str);
-    // 1. 剥离 $$...$$ 与 $...$ 公式定界符（保留转义 \$）
+    // 1. 剥离 $$...$$ 与 $...$ 公式定界符（保留转义 \$；用占位符避免低版本 Safari/X5 不支持的 (?<!) 断言）
+    const ESC_DOLLAR = '\uE001';
+    s = s.replace(/\\\$/g, ESC_DOLLAR);
     s = s.replace(/\$\$([\s\S]*?)\$\$/g, '$1');
-    s = s.replace(/(?<!\\)\$([^$\n]+?)(?<!\\)\$/g, '$1');
+    s = s.replace(/\$([^$\n]+?)\$/g, '$1');
+    s = s.replace(/\uE001/g, '\\$');
 
     // 2. 先处理 \begin{cases}...\end{cases} 方程组/分段函数
     s = s.replace(/\\begin\{cases\}([\s\S]*?)\\end\{cases\}/g, (_, body) => {

@@ -1155,12 +1155,11 @@ function expandKpsToQuestionQueue(kps, maxTotal = 999) {
       : (kp.sections && Array.isArray(kp.sections.quizItems) ? kp.sections.quizItems : []);
     if (items.length > 0) {
       for (let i = 0; i < items.length; i++) {
-        expanded.push({
-          ...kp,
+        expanded.push(Object.assign({}, kp, {
           _subQuizItem: items[i],
           _subQIndex: i + 1,
           _subQTotal: items.length
-        });
+        }));
         if (expanded.length >= maxTotal) return expanded;
       }
     }
@@ -1365,8 +1364,7 @@ function sampleRandomQuestionsFromKps(kps, _legacyMin, _legacyMax) {
   } else if (STATE.quiz) {
     STATE.quiz._supplementNote = '';
   }
-  return picked.map((item, idx) => ({
-    ...item,
+  return picked.map((item, idx) => Object.assign({}, item, {
     _batchIdx: idx + 1,
     _batchTotal: picked.length
   }));
@@ -2964,7 +2962,8 @@ function splitTextIntoTtsChunks(cleanText) {
   const chunks = [firstChunk];
 
   if (rest) {
-    const rawSentences = rest.split(/(?<=[。！？；!?])/);
+    // 兼容 Safari ≤16.3 与旧版安卓 X5：避免使用正则后行断言 (?<=...)
+    const rawSentences = rest.match(/[^。！？；!?]*[。！？；!?]|[^。！？；!?]+/g) || [rest];
     let buf = '';
     for (const seg of rawSentences) {
       if ((buf + seg).length > 180 && buf.length > 0) {
@@ -9101,7 +9100,9 @@ async function reloadVaultData(showNotice = true, skipRender = false) {
   }
 }
 
-window.addEventListener('DOMContentLoaded', async () => {
+async function bootZhixueApp() {
+  if (window.__zxAppBooted) return;
+  window.__zxAppBooted = true;
   // 并行启动云端登录态校验与轻量题库索引拉取，绝不因数据库冷启动阻塞首屏！
   if (window.AuthSync && typeof window.AuthSync.init === 'function') {
     window.AuthSync.init().catch(() => {});
@@ -9119,4 +9120,10 @@ window.addEventListener('DOMContentLoaded', async () => {
       window.ZxLoader.ensureSubjectData(STATE.homeSelectedSubject).catch(() => {});
     }, 300);
   }
-});
+}
+
+if (document.readyState === 'loading') {
+  window.addEventListener('DOMContentLoaded', bootZhixueApp);
+} else {
+  bootZhixueApp();
+}

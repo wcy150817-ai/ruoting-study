@@ -138,9 +138,9 @@
       .sort((a, b) => b.length - a.length);
     for (const w of targets) {
       const escapedRe = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      // 匹配词根及其常见复数/时态后缀，避免匹配标签内部
-      const re = new RegExp(`(?<!<[^>]*)\\b(${escapedRe}(?:s|es|ed|ing)?)\\b`, 'gi');
-      html = html.replace(re, '<u>$1</u>');
+      // 匹配词根及其常见复数/时态后缀，避免匹配 HTML 标签内部（兼容 Safari ≤16.3 / X5，零后行断言）
+      const re = new RegExp(`(<[^>]*>)|\\b(${escapedRe}(?:s|es|ed|ing)?)\\b`, 'gi');
+      html = html.replace(re, (m, tag, word) => (tag ? tag : `<u>${word}</u>`));
     }
     return html;
   }
@@ -1187,8 +1187,7 @@
       }
       if (decks.length === 2) {
         const theme = getTheme(ctx.subject);
-        const merged = [...decks[0].cards, ...decks[1].cards].map((c, idx) => ({
-          ...c,
+        const merged = [...decks[0].cards, ...decks[1].cards].map((c, idx) => Object.assign({}, c, {
           code: `${theme.code}${String(idx + 1).padStart(2, '0')}`
         }));
         decks.push({ key: 'merged', label: `📚 全部合订 (${merged.length}张)`, cards: merged });

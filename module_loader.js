@@ -137,13 +137,13 @@
     const p = (async () => {
       let lastErr = null;
       for (let attempt = 0; attempt < retries; attempt++) {
-        const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-        const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+        let ctrl = null;
+        try { if (typeof AbortController === 'function') ctrl = new AbortController(); } catch (_) {}
+        const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, timeoutMs) : null;
         try {
-          const res = await rawFetch(withVersion(baseUrl, attempt), {
-            signal: ctrl ? ctrl.signal : undefined,
-            cache: attempt > 0 ? 'reload' : 'default'
-          });
+          const fetchOpts = { cache: attempt > 0 ? 'reload' : 'default' };
+          if (ctrl && ctrl.signal) fetchOpts.signal = ctrl.signal;
+          const res = await rawFetch(withVersion(baseUrl, attempt), fetchOpts);
           if (!res || !res.ok) {
             const err = new Error(`HTTP ${res ? res.status : 0}: ${baseUrl}`);
             err.status = res ? res.status : 0;
@@ -578,39 +578,39 @@
   installLazyStub('printCurrentActivePage', 'archetype');
   installLazyStub('speakPhonicsEnglish', 'phonics');
 
-  // LaminatedCardStudio 代理桩（点击“本单元塑封卡”等按钮时按需拉取塑封卡引擎 + 学科分片）
+  // LaminatedCardStudio 普通对象桩（零 Proxy 依赖，兼容低版本 X5 与老版 Safari）
   if (!window.LaminatedCardStudio) {
-    const proxy = new Proxy({}, {
-      get(_, prop) {
-        if (prop === '__zxStub') return true;
-        return function (...args) {
-          if (typeof window.showToast === 'function') {
-            window.showToast('正在加载随身塑封卡引擎…');
-          }
-          const subj = (typeof args[0] === 'string' && isKnownSubject(args[0]))
-            ? args[0]
-            : ((window.STATE && window.STATE.homeSelectedSubject) || '');
-          return ensureModule('laminated')
-            .then(() => subj ? Promise.all([
-              ensureSubjectData(subj).catch(() => {}),
-              ensureCompendiumSubject(subj).catch(() => {}),
-              ensureChecklistSubject(subj).catch(() => {})
-            ]) : null)
-            .then(() => {
-              if (window.LaminatedCardStudio && !window.LaminatedCardStudio.__zxStub && typeof window.LaminatedCardStudio[prop] === 'function') {
-                return window.LaminatedCardStudio[prop](...args);
-              }
-            })
-            .catch(err => {
-              console.error('[ZxLoader] LaminatedCardStudio load failed:', err);
-              if (typeof window.showToast === 'function') {
-                window.showToast('塑封卡模块加载失败，请重试');
-              }
-            });
-        };
+    const makeLaminatedStubMethod = (prop) => function (...args) {
+      if (typeof window.showToast === 'function') {
+        window.showToast('正在加载随身塑封卡引擎…');
       }
-    });
-    window.LaminatedCardStudio = proxy;
+      const subj = (typeof args[0] === 'string' && isKnownSubject(args[0]))
+        ? args[0]
+        : ((window.STATE && window.STATE.homeSelectedSubject) || '');
+      return ensureModule('laminated')
+        .then(() => subj ? Promise.all([
+          ensureSubjectData(subj).catch(() => {}),
+          ensureCompendiumSubject(subj).catch(() => {}),
+          ensureChecklistSubject(subj).catch(() => {})
+        ]) : null)
+        .then(() => {
+          if (window.LaminatedCardStudio && !window.LaminatedCardStudio.__zxStub && typeof window.LaminatedCardStudio[prop] === 'function') {
+            return window.LaminatedCardStudio[prop](...args);
+          }
+        })
+        .catch(err => {
+          console.error('[ZxLoader] LaminatedCardStudio load failed:', err);
+          if (typeof window.showToast === 'function') {
+            window.showToast('塑封卡模块加载失败，请重试');
+          }
+        });
+    };
+    window.LaminatedCardStudio = {
+      __zxStub: true,
+      openForUnit: makeLaminatedStubMethod('openForUnit'),
+      openForChecklist: makeLaminatedStubMethod('openForChecklist'),
+      openForCompendium: makeLaminatedStubMethod('openForCompendium')
+    };
   }
 
   window.ZxLoader = {

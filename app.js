@@ -6543,6 +6543,9 @@ function injectUniversalActionBarIfReady(tabName) {
 function renderTabWithLazyModules(tabName) {
   if (!STATE.data) return;
   const loader = window.ZxLoader;
+  if (tabName !== 'macro' && loader && typeof loader.pauseWarmup === 'function') {
+    loader.pauseWarmup();
+  }
   const runLazy = (viewId, label, promiseFactory, renderFn) => {
     let finished = false;
     const spinnerTimer = setTimeout(() => {
@@ -6555,8 +6558,15 @@ function renderTabWithLazyModules(tabName) {
         finished = true;
         clearTimeout(spinnerTimer);
         if (STATE.activeTab === tabName) {
-          renderFn();
-          injectUniversalActionBarIfReady(tabName);
+          try {
+            renderFn();
+            injectUniversalActionBarIfReady(tabName);
+          } catch (renderErr) {
+            console.error(`[switchTab:${tabName}] render failed:`, renderErr);
+            if (loader) {
+              loader.renderRetryCard(viewId, label, () => renderTabWithLazyModules(tabName), '渲染异常: ' + (renderErr && renderErr.message ? renderErr.message : String(renderErr)));
+            }
+          }
         }
       })
       .catch(err => {
@@ -6564,7 +6574,7 @@ function renderTabWithLazyModules(tabName) {
         clearTimeout(spinnerTimer);
         console.error(`[switchTab:${tabName}] lazy load failed:`, err);
         if (STATE.activeTab === tabName && loader) {
-          loader.renderRetryCard(viewId, label, () => renderTabWithLazyModules(tabName));
+          loader.renderRetryCard(viewId, label, () => renderTabWithLazyModules(tabName), err && err.message ? err.message : String(err));
         }
       });
   };

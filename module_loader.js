@@ -48,11 +48,11 @@
     return window.__ZX_BUILD_VER || '';
   }
 
-  function withVersion(url, tryNum = 0) {
+  function withVersion(url, bustCache = false) {
     const v = getBuildVer();
     const parts = [];
     if (v) parts.push(`v=${encodeURIComponent(v)}`);
-    if (tryNum > 0) parts.push(`_r=${tryNum}_${Date.now()}`);
+    if (bustCache) parts.push(`_r=${Date.now()}`);
     if (!parts.length) return url;
     return url + (url.includes('?') ? '&' : '?') + parts.join('&');
   }
@@ -96,19 +96,20 @@
     if (scriptPromises.has(baseUrl)) return scriptPromises.get(baseUrl);
 
     const retries = opts.retries || 3;
-    const timeoutMs = opts.timeoutMs || 15000;
+    const timeoutMs = opts.timeoutMs || 25000;
 
     const p = (async () => {
       let lastErr = null;
       for (let attempt = 0; attempt < retries; attempt++) {
         try {
-          await loadSingleScriptAttempt(withVersion(baseUrl, attempt), timeoutMs);
+          // 第 1、2 次保持干净版本号命中边缘 CDN，仅最后 1 次强制回源防坏缓存
+          await loadSingleScriptAttempt(withVersion(baseUrl, attempt >= 2), timeoutMs);
           loadedScripts.add(baseUrl);
           return true;
         } catch (err) {
           lastErr = err;
           if (attempt < retries - 1) {
-            await sleep(450 * (attempt + 1));
+            await sleep(500 * (attempt + 1));
           }
         }
       }
@@ -126,24 +127,65 @@
     }
   }
 
+  function xhrJsonAttempt(url, timeoutMs) {
+    return new Promise((resolve, reject) => {
+      try {
+        const xhr = new XMLHttpRequest();
+        xhr.open('GET', url, true);
+        xhr.timeout = timeoutMs;
+        xhr.onreadystatechange = function () {
+          if (xhr.readyState !== 4) return;
+          if (xhr.status >= 200 && xhr.status < 300) {
+            try {
+              resolve(JSON.parse(xhr.responseText));
+            } catch (parseErr) {
+              reject(new Error(`JSON parse failed (${url}): ${parseErr.message}`));
+            }
+          } else {
+            const err = new Error(`XHR HTTP ${xhr.status}: ${url}`);
+            err.status = xhr.status;
+            reject(err);
+          }
+        };
+        xhr.ontimeout = () => reject(new Error(`XHR timeout (${timeoutMs}ms): ${url}`));
+        xhr.onerror = () => reject(new Error(`XHR network error: ${url}`));
+        xhr.send();
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
+
   function fetchJson(baseUrl, opts = {}) {
     const cacheKey = opts.noCache ? '' : baseUrl;
     if (cacheKey && jsonPromises.has(cacheKey)) return jsonPromises.get(cacheKey);
 
     const retries = opts.retries || 3;
-    const timeoutMs = opts.timeoutMs || 15000;
+    const timeoutMs = opts.timeoutMs || 25000;
     const rawFetch = window.__zxOrigFetch || window.fetch.bind(window);
 
     const p = (async () => {
       let lastErr = null;
       for (let attempt = 0; attempt < retries; attempt++) {
+        // 第 1 次用 fetch 命中边缘 CDN，第 2 次自动切换原生 XHR 兜底（完美绕开旧版 X5/Safari fetch/AbortController 怪癖）
+        const reqUrl = withVersion(baseUrl, attempt >= 2);
+        if (attempt >= 1) {
+          try {
+            return await xhrJsonAttempt(reqUrl, timeoutMs);
+          } catch (err) {
+            lastErr = err;
+            if (err && err.status === 404) break;
+            if (attempt < retries - 1) await sleep(500 * (attempt + 1));
+            continue;
+          }
+        }
         let ctrl = null;
         try { if (typeof AbortController === 'function') ctrl = new AbortController(); } catch (_) {}
         const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, timeoutMs) : null;
         try {
-          const fetchOpts = { cache: attempt > 0 ? 'reload' : 'default' };
+          const fetchOpts = {};
           if (ctrl && ctrl.signal) fetchOpts.signal = ctrl.signal;
-          const res = await rawFetch(withVersion(baseUrl, attempt), fetchOpts);
+          const res = await rawFetch(reqUrl, fetchOpts);
           if (!res || !res.ok) {
             const err = new Error(`HTTP ${res ? res.status : 0}: ${baseUrl}`);
             err.status = res ? res.status : 0;
@@ -451,25 +493,63 @@
     }
   }
 
+  let wordflowExtrasLoaded = false;
+  function loadWordFlowExtrasInBg() {
+    if (wordflowExtrasLoaded) return;
+    wordflowExtrasLoaded = true;
+    fetchJson('/data_chunks/wordflow_extras.json')
+      .then(extMap => {
+        if (!extMap || typeof extMap !== 'object' || !Array.isArray(window.WORDFLOW_DECK)) return;
+        for (const w of window.WORDFLOW_DECK) {
+          const e = extMap[w.id];
+          if (e) {
+            if (e.ex) w.ex = e.ex;
+            if (e.excn) w.excn = e.excn;
+            if (e.tip) w.tip = e.tip;
+          }
+        }
+      })
+      .catch(() => { wordflowExtrasLoaded = false; });
+  }
+
   async function ensureWordFlowDeck() {
     if (wordflowDeckLoaded || (Array.isArray(window.WORDFLOW_DECK) && window.WORDFLOW_DECK.length > 0)) {
       wordflowDeckLoaded = true;
+      loadWordFlowExtrasInBg();
       return true;
     }
     try {
-      const pack = await fetchJson('/data_chunks/wordflow_deck.json');
+      // 先拉超轻核心词库 wordflow_core.json (~68KB gzip，秒开！)，例句与技巧进入后再静默合并
+      const pack = await fetchJson('/data_chunks/wordflow_core.json');
       if (pack) {
         window.WORDFLOW_META = pack.meta || {};
         window.WORDFLOW_DECK = Array.isArray(pack.deck) ? pack.deck : [];
         window.WORDFLOW_BOOKS_CATALOG = Array.isArray(pack.catalog) ? pack.catalog : [];
       }
       wordflowDeckLoaded = true;
+      setTimeout(loadWordFlowExtrasInBg, 600);
       return true;
     } catch (err) {
       if (err && err.status === 404) {
-        await loadScript('/wordflow_deck_data.js');
-        wordflowDeckLoaded = true;
-        return true;
+        try {
+          const fullPack = await fetchJson('/data_chunks/wordflow_deck.json');
+          if (fullPack) {
+            window.WORDFLOW_META = fullPack.meta || {};
+            window.WORDFLOW_DECK = Array.isArray(fullPack.deck) ? fullPack.deck : [];
+            window.WORDFLOW_BOOKS_CATALOG = Array.isArray(fullPack.catalog) ? fullPack.catalog : [];
+          }
+          wordflowDeckLoaded = true;
+          wordflowExtrasLoaded = true;
+          return true;
+        } catch (err2) {
+          if (err2 && err2.status === 404) {
+            await loadScript('/wordflow_deck_data.js');
+            wordflowDeckLoaded = true;
+            wordflowExtrasLoaded = true;
+            return true;
+          }
+          throw err2;
+        }
       }
       throw err;
     }
@@ -531,13 +611,15 @@
     `);
   }
 
-  function renderRetryCard(viewId, label, retryCallbackName) {
+  function renderRetryCard(viewId, label, retryCallbackName, errDetail) {
     const btnId = 'zxRetryBtn_' + Math.random().toString(36).slice(2, 8);
+    const safeErr = errDetail ? String(errDetail).replace(/[<>&]/g, '').slice(0, 160) : '';
     renderViewStatus(viewId, `
       <div style="max-width:460px;margin:48px auto;padding:28px 24px;text-align:center;background:#fff;border-radius:18px;border:1px solid #fecaca;box-shadow:0 8px 24px rgba(15,23,42,0.06);">
         <div style="font-size:28px;margin-bottom:10px;">📡</div>
         <div style="font-size:15px;font-weight:800;color:#991b1b;margin-bottom:6px;">「${label}」加载受网络波动影响</div>
-        <div style="font-size:12.5px;color:#64748b;margin-bottom:16px;">自动重试未成功，请点击下方按钮重新拉取，已保存的学习进度不会丢失。</div>
+        <div style="font-size:12.5px;color:#64748b;margin-bottom:12px;">自动重试未成功，请点击下方按钮重新拉取，已保存的学习进度不会丢失。</div>
+        ${safeErr ? `<div style="font-size:11px;color:#94a3b8;background:#f8fafc;border-radius:8px;padding:6px 10px;margin-bottom:14px;word-break:break-all;">诊断信息：${safeErr}</div>` : ''}
         <button id="${btnId}" class="duo-btn indigo" style="padding:10px 22px;font-size:14px;cursor:pointer;">🔄 重新加载</button>
       </div>
     `);
@@ -639,58 +721,31 @@
     };
   }
 
-  // 空闲后台无感预热队列：首屏渲染完毕后再分批轻度预热常用 Tab，实现“首屏轻量秒开 + 后续切页 0ms 零卡顿”
+  // 极克制的后台预热：仅在用户停留在首页空闲时，一次只拉 1 个极小文件，绝不抢占用户点击任何 Tab 的带宽！
   let _warmupStarted = false;
+  let _warmupPaused = false;
+  function pauseWarmup() { _warmupPaused = true; }
   function startIdleWarmup(defaultSubj) {
     if (_warmupStarted) return;
     _warmupStarted = true;
-    const sched = (fn, delayMs) => {
-      setTimeout(() => {
-        if (typeof window.requestIdleCallback === 'function') {
-          window.requestIdleCallback(() => fn(), { timeout: 1500 });
-        } else {
-          fn();
-        }
-      }, delayMs);
-    };
-    const safe = (p) => Promise.resolve(p).catch(() => {});
     const primary = isKnownSubject(defaultSubj) ? defaultSubj : '数学';
-    // 第 1 批（400ms）：当前主力科 + 导出库 + 刷词（高频入口）
-    sched(() => {
-      Promise.all([
-        safe(ensureSubjectData(primary)),
-        safe(ensureModule('docx')),
-        safe(ensureModule('wordflow'))
-      ]).then(() => safe(ensureWordFlowDeck()));
-    }, 400);
-    // 第 2 批（1300ms）：单元过关（英语）+ 预习攻略 + 题型解法矩阵
-    sched(() => {
-      Promise.all([
-        safe(ensureModule('unitcheck')),
-        safe(ensureChecklistSubject('英语')),
-        safe(ensureModule('preview')),
-        safe(ensurePreviewTips())
-      ]);
-    }, 1300);
-    // 第 3 批（2400ms）：宝典导图框架 + 常用在读学科（语文/英语/历史/生物/道法）
-    sched(() => {
-      Promise.all([
-        safe(ensureModule('mastermap')),
-        safe(ensureCompendiumManifest()),
-        safe(ensureModule('archetype')),
-        safe(ensureSubjectData('英语')),
-        safe(ensureSubjectData('语文'))
-      ]).then(() => {
-        sched(() => {
-          Promise.all([
-            safe(ensureSubjectData('历史')),
-            safe(ensureSubjectData('生物')),
-            safe(ensureSubjectData('道法')),
-            safe(ensureModule('laminated'))
-          ]);
-        }, 900);
+    const queue = [
+      () => ensureSubjectData(primary),
+      () => ensureModule('docx'),
+      () => ensureModule('wordflow'),
+      () => ensureWordFlowDeck()
+    ];
+    let idx = 0;
+    const runNext = () => {
+      if (_warmupPaused || idx >= queue.length) return;
+      const fn = queue[idx++];
+      Promise.resolve().then(fn).catch(() => {}).then(() => {
+        if (!_warmupPaused && idx < queue.length) {
+          setTimeout(runNext, 900);
+        }
       });
-    }, 2400);
+    };
+    setTimeout(runNext, 1600);
   }
 
   window.ZxLoader = {
@@ -720,6 +775,7 @@
     renderRetryCard,
     callAfterModule,
     startIdleWarmup,
+    pauseWarmup,
     markDataIndexLoaded: () => { dataIndexLoaded = true; },
     isDataIndexLoaded: () => dataIndexLoaded
   };

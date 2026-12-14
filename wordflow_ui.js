@@ -329,21 +329,32 @@
   //          ➔ 播完后 160ms 快速弹出中文 ➔ 只朗读纯中文意思（不含词性！）
   // ==========================================================================
   const SILENT_WAV_DATA_URI = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+  const CN_TTS_VOICE = 'zh-CN-XiaoyiNeural';
+  const CN_TTS_BASE_RATE = '+15%';
+  const CN_TTS_BASE_SPEED = 1.15;
+  const CN_BLOB_CACHE_MAX = 14;
   let _audioEl = null;
+  let _cnAudioEl = null;
   let _audioUnlocked = false;
+  let _cnAudioUnlocked = false;
   let _audioToken = 0;
   let _activeUtt = null; // 持有当前 SpeechSynthesisUtterance 引用，防 Chrome/Safari 垃圾回收丢音
   let _lastCancelAt = 0; // 记录上次 speechSynthesis.cancel() 时间，避免同拍 speak() 触发 interrupted
   let _youdaoFailStreak = 0;
   let _youdaoCoolUntil = 0;
+  let _cnCloudFailStreak = 0;
+  let _cnCloudCoolUntil = 0;
   let _englishPlaying = false;
   let _enFallbackTimer = null;
   let _enSafetyDoneTimer = null;
   let _ttsDelayTimer = null;
   let _ttsRetryTimer = null;
   let _cnDelayTimer = null;
+  let _cnWaitTimer = null;
+  let _cnRevealTimer = null;
   let _cnSafetyDoneTimer = null;
-  const _prefetchMap = new Map(); // url -> Audio (最多缓存 4 个即将刷到的词)
+  const _prefetchMap = new Map(); // url -> Audio (最多缓存 4 个即将刷到的英文词)
+  const _cnBlobCache = new Map(); // cleanCn -> { status, blobUrl, promise, ts }
 
   function buildYoudaoUrl(text, accent) {
     const clean = String(text || '').replace(/\s*\([^)]*\)/g, '').trim();
@@ -352,23 +363,184 @@
     return `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(clean)}&type=${typeCode}`;
   }
 
+  function buildChineseTtsUrl(cleanCn) {
+    if (!cleanCn) return '';
+    return `/api/tts?voice=${encodeURIComponent(CN_TTS_VOICE)}&rate=${encodeURIComponent(CN_TTS_BASE_RATE)}&text=${encodeURIComponent(cleanCn)}`;
+  }
+
+  function computeCnPlaybackRate() {
+    const raw = Number(wfState.prefs.cnRate || CN_TTS_BASE_SPEED);
+    if (!isFinite(raw) || raw <= 0) return 1.0;
+    const ratio = raw / CN_TTS_BASE_SPEED;
+    return Math.max(0.78, Math.min(1.45, Math.round(ratio * 100) / 100));
+  }
+
+  function evictOldCnBlobsIfNeeded() {
+    if (_cnBlobCache.size <= CN_BLOB_CACHE_MAX) return;
+    const activeSrc = (_cnAudioEl && _cnAudioEl.src) ? _cnAudioEl.src : '';
+    const keys = Array.from(_cnBlobCache.keys());
+    for (let i = 0; i < keys.length && _cnBlobCache.size > CN_BLOB_CACHE_MAX; i++) {
+      const k = keys[i];
+      const item = _cnBlobCache.get(k);
+      if (item && item.blobUrl && item.blobUrl === activeSrc) continue;
+      if (item && item.blobUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        try { URL.revokeObjectURL(item.blobUrl); } catch (_) {}
+      }
+      _cnBlobCache.delete(k);
+    }
+  }
+
+  function clearCnBlobCache() {
+    try {
+      if (_cnAudioEl) {
+        _cnAudioEl.onplaying = null;
+        _cnAudioEl.ontimeupdate = null;
+        _cnAudioEl.onerror = null;
+        _cnAudioEl.onended = null;
+        _cnAudioEl.pause();
+        _cnAudioEl.removeAttribute('src');
+      }
+    } catch (_) {}
+    if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      _cnBlobCache.forEach((item) => {
+        if (item && item.blobUrl) {
+          try { URL.revokeObjectURL(item.blobUrl); } catch (_) {}
+        }
+      });
+    }
+    _cnBlobCache.clear();
+  }
+
+  function prefetchChineseTts(rawCn) {
+    const cleanCn = extractCleanChineseForTts(rawCn);
+    if (!cleanCn || !wfState.prefs.readCn) return null;
+    if (navigator.onLine === false || Date.now() < _cnCloudCoolUntil) return null;
+    if (typeof fetch !== 'function' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+      return null;
+    }
+
+    const existing = _cnBlobCache.get(cleanCn);
+    if (existing) {
+      if (existing.status === 'ready' || existing.status === 'loading') {
+        _cnBlobCache.delete(cleanCn);
+        _cnBlobCache.set(cleanCn, existing);
+        return existing;
+      }
+      if (existing.status === 'failed' && Date.now() - existing.ts < 20000) {
+        return null;
+      }
+      _cnBlobCache.delete(cleanCn);
+    }
+
+    const url = buildChineseTtsUrl(cleanCn);
+    if (!url) return null;
+
+    const entry = {
+      status: 'loading',
+      blobUrl: '',
+      promise: null,
+      ts: Date.now()
+    };
+    _cnBlobCache.set(cleanCn, entry);
+    evictOldCnBlobsIfNeeded();
+
+    const ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+    let timeoutId = null;
+    const fetchPromise = new Promise((resolve) => {
+      let settled = false;
+      const done = (okUrl) => {
+        if (settled) return;
+        settled = true;
+        if (timeoutId) { clearTimeout(timeoutId); timeoutId = null; }
+        if (okUrl) {
+          entry.status = 'ready';
+          entry.blobUrl = okUrl;
+          entry.ts = Date.now();
+          _cnCloudFailStreak = 0;
+          resolve(okUrl);
+        } else {
+          entry.status = 'failed';
+          entry.ts = Date.now();
+          _cnCloudFailStreak++;
+          if (_cnCloudFailStreak >= 5) {
+            _cnCloudCoolUntil = Date.now() + 20000;
+          }
+          resolve('');
+        }
+      };
+
+      timeoutId = setTimeout(() => {
+        if (ctrl) { try { ctrl.abort(); } catch (_) {} }
+        done('');
+      }, 4200);
+
+      const opts = { cache: 'force-cache' };
+      if (ctrl) opts.signal = ctrl.signal;
+
+      fetch(url, opts)
+        .then((res) => {
+          if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 0));
+          const ct = String((res.headers && res.headers.get('content-type')) || '');
+          if (ct && ct.indexOf('audio') === -1 && ct.indexOf('octet-stream') === -1) {
+            throw new Error('Bad content-type: ' + ct);
+          }
+          return res.blob();
+        })
+        .then((blob) => {
+          if (!blob || blob.size < 256) throw new Error('Empty audio blob');
+          const bUrl = URL.createObjectURL(blob);
+          done(bUrl);
+        })
+        .catch(() => {
+          done('');
+        });
+    });
+
+    entry.promise = fetchPromise;
+    return entry;
+  }
+
+  function warmCnAudioElementIfReady(entry) {
+    if (!entry || entry.status !== 'ready' || !entry.blobUrl) return;
+    try {
+      const cnEl = ensureCnAudioEl();
+      if (cnEl.getAttribute('src') === SILENT_WAV_DATA_URI) return;
+      if (cnEl.paused && cnEl.src !== entry.blobUrl) {
+        cnEl.onplaying = null;
+        cnEl.ontimeupdate = null;
+        cnEl.onerror = null;
+        cnEl.onended = null;
+        cnEl.src = entry.blobUrl;
+        cnEl.playbackRate = computeCnPlaybackRate();
+        if (typeof cnEl.load === 'function') cnEl.load();
+      }
+    } catch (_) {}
+  }
+
   function prefetchUpcomingAudio() {
-    if (!wfState.prefs.autoAudio || navigator.onLine === false || Date.now() < _youdaoCoolUntil) return;
+    if (navigator.onLine === false) return;
     const accent = wfState.prefs.accent || 'uk';
     const upcoming = [SESSION.queue[1], SESSION.queue[2]].filter(Boolean);
     for (const item of upcoming) {
-      const url = buildYoudaoUrl(item.word && item.word.en, accent);
-      if (!url || _prefetchMap.has(url)) continue;
-      try {
-        const a = new Audio();
-        a.preload = 'auto';
-        a.src = url;
-        _prefetchMap.set(url, a);
-        if (_prefetchMap.size > 4) {
-          const oldestKey = _prefetchMap.keys().next().value;
-          _prefetchMap.delete(oldestKey);
+      if (wfState.prefs.autoAudio && Date.now() >= _youdaoCoolUntil) {
+        const url = buildYoudaoUrl(item.word && item.word.en, accent);
+        if (url && !_prefetchMap.has(url)) {
+          try {
+            const a = new Audio();
+            a.preload = 'auto';
+            a.src = url;
+            _prefetchMap.set(url, a);
+            if (_prefetchMap.size > 4) {
+              const oldestKey = _prefetchMap.keys().next().value;
+              _prefetchMap.delete(oldestKey);
+            }
+          } catch (_) {}
         }
-      } catch (_) {}
+      }
+      // 提前 1~2 张卡预加载云端高清中文 MP3 到本地内存 Blob，实现切卡即播 0ms 等待！
+      if (wfState.prefs.readCn && item.word && item.word.cn) {
+        prefetchChineseTts(item.word.cn);
+      }
     }
   }
 
@@ -380,35 +552,46 @@
     return _audioEl;
   }
 
+  function ensureCnAudioEl() {
+    if (!_cnAudioEl) {
+      _cnAudioEl = new Audio();
+      _cnAudioEl.preload = 'auto';
+    }
+    return _cnAudioEl;
+  }
+
+  function unlockSingleAudioEl(el, alreadyUnlocked, onUnlockChange) {
+    el.muted = false;
+    if (alreadyUnlocked) return;
+    onUnlockChange(true);
+    const prevSrc = el.getAttribute('src');
+    if (!prevSrc) {
+      el.volume = 0;
+      el.src = SILENT_WAV_DATA_URI;
+      const p = el.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          // 仅当尚未被正式音频替换时才清理静音占位，绝不误停首张单词发音！
+          if (el.getAttribute('src') === SILENT_WAV_DATA_URI) {
+            el.pause();
+            el.removeAttribute('src');
+          }
+          el.volume = 1;
+        }).catch(() => {
+          el.volume = 1;
+          onUnlockChange(false);
+        });
+      } else {
+        el.volume = 1;
+      }
+    }
+  }
+
   function unlockAudio() {
     try {
-      const el = ensureAudioEl();
-      el.muted = false;
-      if (!_audioUnlocked) {
-        _audioUnlocked = true;
-        // 在同步用户手势内播一段极短静音 WAV，真正解开 iOS/Safari/Chrome 的 <audio> 自动播放锁
-        const prevSrc = el.getAttribute('src');
-        if (!prevSrc) {
-          el.volume = 0;
-          el.src = SILENT_WAV_DATA_URI;
-          const p = el.play();
-          if (p && typeof p.then === 'function') {
-            p.then(() => {
-              // 仅当尚未被正式单词音频替换时才清理静音占位，绝不误停首张单词发音！
-              if (el.getAttribute('src') === SILENT_WAV_DATA_URI) {
-                el.pause();
-                el.removeAttribute('src');
-              }
-              el.volume = 1;
-            }).catch(() => {
-              el.volume = 1;
-              _audioUnlocked = false;
-            });
-          } else {
-            el.volume = 1;
-          }
-        }
-      }
+      // 在同一同步用户手势内同时解锁英文通道与中文通道两个 <audio>，确保 iPad Safari / 安卓 X5 零拦截！
+      unlockSingleAudioEl(ensureAudioEl(), _audioUnlocked, (v) => { _audioUnlocked = v; });
+      unlockSingleAudioEl(ensureCnAudioEl(), _cnAudioUnlocked, (v) => { _cnAudioUnlocked = v; });
       if (window.speechSynthesis) {
         if (window.speechSynthesis.paused) window.speechSynthesis.resume();
         // 预热语音列表（Safari/Chrome 首次调用 getVoices 会触发加载）
@@ -435,6 +618,8 @@
     if (_ttsDelayTimer) { clearTimeout(_ttsDelayTimer); _ttsDelayTimer = null; }
     if (_ttsRetryTimer) { clearTimeout(_ttsRetryTimer); _ttsRetryTimer = null; }
     if (_cnDelayTimer) { clearTimeout(_cnDelayTimer); _cnDelayTimer = null; }
+    if (_cnWaitTimer) { clearTimeout(_cnWaitTimer); _cnWaitTimer = null; }
+    if (_cnRevealTimer) { clearTimeout(_cnRevealTimer); _cnRevealTimer = null; }
     if (_cnSafetyDoneTimer) { clearTimeout(_cnSafetyDoneTimer); _cnSafetyDoneTimer = null; }
     try {
       if (_audioEl) {
@@ -445,19 +630,37 @@
         _audioEl.pause();
       }
     } catch (_) {}
+    try {
+      if (_cnAudioEl) {
+        _cnAudioEl.onplaying = null;
+        _cnAudioEl.ontimeupdate = null;
+        _cnAudioEl.onerror = null;
+        _cnAudioEl.onended = null;
+        _cnAudioEl.pause();
+      }
+    } catch (_) {}
     cancelSpeechSafely();
   }
 
-  function speakWebSpeech(text, lang, rate, token, onDone, retryCount = 0) {
+  function speakWebSpeech(text, lang, rate, token, onDone, retryCount = 0, onStartReveal = null) {
     let called = false;
+    let revealed = false;
     const isZh = lang.startsWith('zh');
+    const fireReveal = () => {
+      if (revealed || token !== _audioToken) return;
+      revealed = true;
+      if (_cnRevealTimer) { clearTimeout(_cnRevealTimer); _cnRevealTimer = null; }
+      if (typeof onStartReveal === 'function') onStartReveal();
+    };
     const clearMySafety = () => {
       if (isZh && _cnSafetyDoneTimer) { clearTimeout(_cnSafetyDoneTimer); _cnSafetyDoneTimer = null; }
+      if (isZh && _cnRevealTimer) { clearTimeout(_cnRevealTimer); _cnRevealTimer = null; }
       if (!isZh && _enSafetyDoneTimer) { clearTimeout(_enSafetyDoneTimer); _enSafetyDoneTimer = null; }
     };
     const finish = () => {
       if (called) return;
       called = true;
+      fireReveal();
       clearMySafety();
       if (_activeUtt && _activeUtt._wfToken === token) _activeUtt = null;
       if (token === _audioToken && typeof onDone === 'function') onDone();
@@ -498,7 +701,10 @@
             }
           }
           let hasStarted = false;
-          utt.onstart = () => { hasStarted = true; };
+          utt.onstart = () => {
+            hasStarted = true;
+            fireReveal();
+          };
           utt.onend = finish;
           utt.onerror = () => {
             if (called || token !== _audioToken) return;
@@ -508,13 +714,17 @@
               clearMySafety();
               _ttsRetryTimer = setTimeout(() => {
                 if (token !== _audioToken) return;
-                speakWebSpeech(text, lang, rate, token, onDone, retryCount + 1);
+                speakWebSpeech(text, lang, rate, token, onDone, retryCount + 1, onStartReveal);
               }, 120);
               return;
             }
             finish();
           };
           _activeUtt = utt;
+          if (isZh && typeof onStartReveal === 'function') {
+            // 兜底：若个别内核不派发 onstart，220ms 后依然保证显示中文释义
+            _cnRevealTimer = setTimeout(fireReveal, 220);
+          }
           window.speechSynthesis.speak(utt);
           const maxWait = isZh
             ? Math.min(3400, Math.max(1200, text.length * 250))
@@ -537,23 +747,32 @@
     }
   }
 
-  function playEnglishOnce(text, accent, token, onDone) {
+  function playEnglishOnce(text, accent, token, onDone, onTailReady = null) {
     const clean = String(text || '').replace(/\s*\([^)]*\)/g, '').trim();
     if (!clean) { if (onDone) onDone(); return; }
     let finished = false;
+    let tailFired = false;
     _englishPlaying = true;
+    const fireTail = () => {
+      if (tailFired || token !== _audioToken) return;
+      tailFired = true;
+      if (typeof onTailReady === 'function') onTailReady();
+    };
     const finish = () => {
       if (finished) return;
       finished = true;
       _englishPlaying = false;
       if (_enFallbackTimer) { clearTimeout(_enFallbackTimer); _enFallbackTimer = null; }
       if (_enSafetyDoneTimer) { clearTimeout(_enSafetyDoneTimer); _enSafetyDoneTimer = null; }
-      if (token === _audioToken && typeof onDone === 'function') onDone();
+      if (token === _audioToken) {
+        fireTail();
+        if (typeof onDone === 'function') onDone();
+      }
     };
     const lang = accent === 'us' ? 'en-US' : 'en-GB';
     const url = buildYoudaoUrl(clean, accent);
 
-    // 若在线且有道未进入限流冷却期，优先播自然原音（超时放宽到 1350ms + 提前预加载）
+    // 若在线且有道未进入限流冷却期，优先播自然原音（超时 2400ms + 提前预加载）
     if (url && navigator.onLine !== false && Date.now() >= _youdaoCoolUntil) {
       try {
         const el = ensureAudioEl();
@@ -594,7 +813,13 @@
         el.muted = false;
 
         el.onplaying = markStarted;
-        el.ontimeupdate = () => { if (el.currentTime > 0) markStarted(); };
+        el.ontimeupdate = () => {
+          if (el.currentTime > 0) markStarted();
+          // 英文 MP3 末尾常带 ~80-120ms 静音尾音：在剩余 <=90ms 且已播满 0.35s 时无缝衔接中文，消除空档！
+          if (started && !tailFired && isFinite(el.duration) && el.duration > 0.45 && el.currentTime >= 0.35 && (el.duration - el.currentTime) <= 0.09) {
+            fireTail();
+          }
+        };
         el.onended = finish;
         el.onerror = () => doFallback(true);
         _enFallbackTimer = setTimeout(() => doFallback(true), 2400);
@@ -614,41 +839,185 @@
     speakWebSpeech(clean, lang, 0.96, token, finish, 0);
   }
 
-  function playChineseMeaningOnly(rawCn, token, onDone) {
-    const cleanCn = extractCleanChineseForTts(rawCn);
-    if (!cleanCn || !wfState.prefs.readCn) {
+  function playChineseBlobUrl(blobUrl, cleanCn, token, onDone, onStartReveal) {
+    let finished = false;
+    let revealed = false;
+    const fireReveal = () => {
+      if (revealed || token !== _audioToken) return;
+      revealed = true;
+      if (_cnRevealTimer) { clearTimeout(_cnRevealTimer); _cnRevealTimer = null; }
+      if (typeof onStartReveal === 'function') onStartReveal();
+    };
+    const clearTimers = () => {
+      if (_cnRevealTimer) { clearTimeout(_cnRevealTimer); _cnRevealTimer = null; }
+      if (_cnSafetyDoneTimer) { clearTimeout(_cnSafetyDoneTimer); _cnSafetyDoneTimer = null; }
+    };
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      fireReveal();
+      clearTimers();
       if (token === _audioToken && typeof onDone === 'function') onDone();
-      return;
+    };
+    const fallbackLocal = () => {
+      if (finished || token !== _audioToken) return;
+      finished = true;
+      clearTimers();
+      try {
+        if (_cnAudioEl) {
+          _cnAudioEl.onplaying = null;
+          _cnAudioEl.ontimeupdate = null;
+          _cnAudioEl.onerror = null;
+          _cnAudioEl.onended = null;
+          _cnAudioEl.pause();
+        }
+      } catch (_) {}
+      speakWebSpeech(cleanCn, 'zh-CN', Number(wfState.prefs.cnRate || CN_TTS_BASE_SPEED), token, onDone, 0, revealed ? null : onStartReveal);
+    };
+
+    try {
+      const cnEl = ensureCnAudioEl();
+      cnEl.onplaying = null;
+      cnEl.ontimeupdate = null;
+      cnEl.onerror = null;
+      cnEl.onended = null;
+      cnEl.pause();
+      cnEl.volume = 1;
+      cnEl.muted = false;
+      const rate = computeCnPlaybackRate();
+      cnEl.playbackRate = rate;
+
+      let started = false;
+      const markStarted = () => {
+        if (started || finished || token !== _audioToken) return;
+        started = true;
+        // 0ms 音画锁步：云端高清中文开声同一帧亮出中文释义！
+        fireReveal();
+        const estMs = (isFinite(cnEl.duration) && cnEl.duration > 0)
+          ? Math.min(5000, Math.max(900, Math.round((cnEl.duration / rate) * 1000) + 550))
+          : Math.min(4000, Math.max(1200, cleanCn.length * 240));
+        if (_cnSafetyDoneTimer) clearTimeout(_cnSafetyDoneTimer);
+        _cnSafetyDoneTimer = setTimeout(finish, estMs);
+      };
+
+      cnEl.onplaying = markStarted;
+      cnEl.ontimeupdate = () => { if (cnEl.currentTime > 0) markStarted(); };
+      cnEl.onended = finish;
+      cnEl.onerror = fallbackLocal;
+
+      // 80ms 视觉保险丝：即使音频解码慢了半拍，中文文字也绝不卡顿，80ms 内必出！
+      if (typeof onStartReveal === 'function') {
+        _cnRevealTimer = setTimeout(fireReveal, 80);
+      }
+      _cnSafetyDoneTimer = setTimeout(fallbackLocal, 1400);
+
+      if (cnEl.src !== blobUrl) {
+        cnEl.src = blobUrl;
+      } else {
+        try { cnEl.currentTime = 0; } catch (_) {}
+      }
+      cnEl.playbackRate = rate;
+      const p = cnEl.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch((err) => {
+          if (token !== _audioToken || finished) return;
+          if (err && err.name === 'AbortError') return;
+          fallbackLocal();
+        });
+      }
+    } catch (_) {
+      fallbackLocal();
     }
-    speakWebSpeech(cleanCn, 'zh-CN', Number(wfState.prefs.cnRate || 1.15), token, onDone, 0);
   }
 
-  // 完整单卡朗读流程：读英文 ➔ 读完 160ms 快速显示中文 ➔ 朗读纯中文意思 ➔ 通知 onSequenceDone
+  function playChineseMeaningOnly(rawCn, token, onDone, onStartReveal = null) {
+    const cleanCn = extractCleanChineseForTts(rawCn);
+    if (!cleanCn || !wfState.prefs.readCn) {
+      if (token === _audioToken) {
+        if (typeof onStartReveal === 'function') onStartReveal();
+        if (typeof onDone === 'function') onDone();
+      }
+      return;
+    }
+
+    const entry = prefetchChineseTts(rawCn);
+    // 路径 1（95%+ 场景）：中文 MP3 已提前下到内存 Blob，0ms 瞬发并和中文亮屏严格锁步！
+    if (entry && entry.status === 'ready' && entry.blobUrl) {
+      playChineseBlobUrl(entry.blobUrl, cleanCn, token, onDone, onStartReveal);
+      return;
+    }
+
+    // 路径 2（首张卡冷启动仍在下载中）：最多宽限 550ms；到位立刻播云端高清，超时自动切本地语音不卡顿
+    if (entry && entry.status === 'loading' && entry.promise) {
+      let decided = false;
+      const decide = (blobUrl) => {
+        if (decided || token !== _audioToken) return;
+        decided = true;
+        if (_cnWaitTimer) { clearTimeout(_cnWaitTimer); _cnWaitTimer = null; }
+        if (blobUrl) {
+          playChineseBlobUrl(blobUrl, cleanCn, token, onDone, onStartReveal);
+        } else {
+          speakWebSpeech(cleanCn, 'zh-CN', Number(wfState.prefs.cnRate || CN_TTS_BASE_SPEED), token, onDone, 0, onStartReveal);
+        }
+      };
+      _cnWaitTimer = setTimeout(() => decide(''), 550);
+      entry.promise.then((bUrl) => decide(bUrl));
+      return;
+    }
+
+    // 路径 3（离线 / 云端暂不可用）：无缝回退方案 A（本地中文引擎 + onstart 音画同步）
+    speakWebSpeech(cleanCn, 'zh-CN', Number(wfState.prefs.cnRate || CN_TTS_BASE_SPEED), token, onDone, 0, onStartReveal);
+  }
+
+  // 完整单卡朗读流程：英文起播瞬间即并行预加载本卡中文 MP3 ➔ 英文收尾 0ms 无缝接云端中文 + 同步亮出中文释义
   function runCardAudioSequence(word, onReveal, onSequenceDone) {
     stopAllAudio();
     const myToken = _audioToken;
+
+    // 关键：在英文起播的同一毫秒立即启动当前卡中文 MP3 预拉取（若已在缓存中则提前挂载到 _cnAudioEl 预解码！）
+    let cnEntry = null;
+    if (wfState.prefs.readCn && word && word.cn) {
+      cnEntry = prefetchChineseTts(word.cn);
+      if (cnEntry && cnEntry.status === 'ready') {
+        warmCnAudioElementIfReady(cnEntry);
+      } else if (cnEntry && cnEntry.promise) {
+        cnEntry.promise.then((bUrl) => {
+          if (bUrl && myToken === _audioToken && _englishPlaying) {
+            warmCnAudioElementIfReady(cnEntry);
+          }
+        });
+      }
+    }
+
+    let afterTriggered = false;
     const afterEnglish = () => {
-      if (myToken !== _audioToken || !SESSION.active) return;
-      _cnDelayTimer = setTimeout(() => {
-        if (myToken !== _audioToken || !SESSION.active) return;
-        if (typeof onReveal === 'function') onReveal();
+      if (afterTriggered || myToken !== _audioToken || !SESSION.active) return;
+      afterTriggered = true;
+      if (wfState.prefs.readCn) {
+        // 取消 160ms 硬编码死等，直接进入 0ms 音画同步播中文！
         playChineseMeaningOnly(word.cn, myToken, () => {
           if (myToken === _audioToken && typeof onSequenceDone === 'function') onSequenceDone();
-        });
-      }, 160);
+        }, onReveal);
+      } else {
+        // 仅看词不读中文时保留 60ms 呼吸感再亮出释义
+        _cnDelayTimer = setTimeout(() => {
+          if (myToken !== _audioToken || !SESSION.active) return;
+          if (typeof onReveal === 'function') onReveal();
+          if (typeof onSequenceDone === 'function') onSequenceDone();
+        }, 60);
+      }
     };
 
     if (wfState.prefs.autoAudio) {
-      playEnglishOnce(word.en, wfState.prefs.accent || 'uk', myToken, afterEnglish);
+      playEnglishOnce(word.en, wfState.prefs.accent || 'uk', myToken, afterEnglish, afterEnglish);
     } else {
-      // 即使关闭英文朗读，也在 320ms 后快速亮出中文（并按开关决定是否读中文）
+      // 关闭英文朗读时，260ms 后亮出中文并按开关朗读
       _cnDelayTimer = setTimeout(() => {
         if (myToken !== _audioToken || !SESSION.active) return;
-        if (typeof onReveal === 'function') onReveal();
         playChineseMeaningOnly(word.cn, myToken, () => {
           if (myToken === _audioToken && typeof onSequenceDone === 'function') onSequenceDone();
-        });
-      }, 320);
+        }, onReveal);
+      }, 260);
     }
   }
 
@@ -964,6 +1333,7 @@
   function replayCurrentCardFull() {
     const cur = SESSION.queue[0];
     if (!cur) return;
+    if (!_audioUnlocked || !_cnAudioUnlocked) unlockAudio();
     clearAutoNextTimer();
     const spk = document.getElementById('wfSpeakerBtn');
     if (spk) { spk.classList.remove('pulse'); void spk.offsetWidth; spk.classList.add('pulse'); }
@@ -2122,6 +2492,7 @@
     SESSION.active = false;
     SESSION.exitSummaryOpen = false;
     SESSION.settingsOpen = false;
+    clearCnBlobCache();
     const stage = document.getElementById('zxWordFlowStage');
     if (stage) {
       stage.classList.remove('open');
@@ -2555,14 +2926,15 @@
       unlockAudio();
       stopAllAudio();
       const tok = _audioToken;
-      playEnglishOnce(en, wfState.prefs.accent || 'uk', tok, () => {
-        if (tok === _audioToken && cn && wfState.prefs.readCn) {
-          _cnDelayTimer = setTimeout(() => {
-            if (tok === _audioToken) playChineseMeaningOnly(cn, tok);
-          }, 140);
-        }
-      });
+      if (cn && wfState.prefs.readCn) prefetchChineseTts(cn);
+      let cnStarted = false;
+      const runCn = () => {
+        if (cnStarted || tok !== _audioToken || !cn || !wfState.prefs.readCn) return;
+        cnStarted = true;
+        playChineseMeaningOnly(cn, tok);
+      };
+      playEnglishOnce(en, wfState.prefs.accent || 'uk', tok, runCn, runCn);
     },
-    _debug: { SESSION, getState: () => wfState, extractCleanChineseForTts, getCatalog }
+    _debug: { SESSION, getState: () => wfState, extractCleanChineseForTts, getCatalog, cnBlobCache: _cnBlobCache, prefetchChineseTts }
   };
 })();
